@@ -28,7 +28,7 @@ This matches the forward map in [`agentteams/frameworks/claude.py`](frameworks.m
 
 ### `canonical_tools_for_copilot_vscode(content)`
 
-Extracts the canonical tool scopes declared in a copilot-vscode agent file's YAML front matter (`tools:` list). Returns the tokens in canonical order, or `None` when no front matter is present, no `tools:` key is present, or `tools:` uses YAML block-list style (e.g. `tools:\n  - read`) rather than the inline bracket form (`tools: [read, edit]`) the extractor matches. Unknown tokens are ignored; the result is identity-plus-validation.
+Extracts the canonical tool scopes declared in a copilot-vscode agent file's YAML front matter (`tools:` list). Returns the tokens in canonical order (`[]` when an explicit empty `tools: []` list is declared), or `None` when no front matter is present, no `tools:` key is present, or `tools:` uses YAML block-list style (e.g. `tools:\n  - read`) rather than the inline bracket form (`tools: [read, edit]`) the extractor matches. Unknown tokens are ignored; the result is identity-plus-validation.
 
 ### `claude_allowed_tools_to_canonical(claude_tools)`
 

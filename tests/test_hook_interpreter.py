@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -366,3 +367,88 @@ def test_no_python_and_staged_plans_refuses_the_commit(tmp_path: Path):
     _run(repo, env, "reset", "-q")  # negative control: the same hook lets a commit without plans/ through
     proc = _change(repo, env)
     assert proc.returncode == 0 and "no Python to scan them" not in proc.stderr
+
+
+def _write_fake_python(bin_dir: Path, name: str, *, can_import: bool) -> Path:
+    """Create a 3.11+ stand-in Python wrapper on *bin_dir* that delegates to sys.executable."""
+    p = bin_dir / name
+    env_prefix = "PYTHONPATH='' " if not can_import else ""
+    # With -I, sys.executable still runs Python 3.14; strip site-packages with -S when can_import=False.
+    extra = "-S " if not can_import else ""
+    p.write_text(f"#!/bin/sh\nexec {env_prefix}{shlex.quote(sys.executable)} {extra}\"$@\"\n")
+    p.chmod(0o755)
+    return p
+
+
+def test_empty_checkout_requires_import_agentteams_and_falls_through(tmp_path: Path):
+    """#698: when checkout is empty, a 3.11+ interpreter that cannot import agentteams is skipped."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    # python3.14 is 3.11+ but cannot import agentteams (stripped via -S); python3.13 can via .pth/checkout.
+    # Use a real venv-free wrapper: python3.14 strips site/PYTHONPATH; python3.13 adds REPO_ROOT on PYTHONPATH
+    # only if -I isn't blocking it — instead install a real --without-pip venv with .pth for python3.13.
+    p14 = bin_dir / "python3.14"
+    p14.write_text(f"#!/bin/sh\nexec {shlex.quote(sys.executable)} -S \"$@\"\n")
+    p14.chmod(0o755)
+    venv_dir = tmp_path / "ext_venv"
+    subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(venv_dir)], check=True)
+    site = next((venv_dir / "lib").glob("python3*/site-packages"))
+    (site / "agentteams-checkout.pth").write_text(str(REPO_ROOT) + "\n")
+    p13 = bin_dir / "python3.13"
+    p13.write_text(f"#!/bin/sh\nexec {shlex.quote(str(venv_dir / 'bin' / 'python'))} \"$@\"\n")
+    p13.chmod(0o755)
+
+    env = _env([bin_dir])
+    repo = _repo(tmp_path, env)
+    hook = repo / ".git" / "hooks" / "pre-commit"
+    hook.parent.mkdir(parents=True, exist_ok=True)
+    hook.write_text("#!/bin/sh\n" + git_hooks._render_env_guard_block() + git_hooks._render_hook_block("", recorded_python=""))
+    hook.chmod(0o755)
+    proc = _change(repo, env)
+    assert proc.returncode == 0, proc.stderr
+    assert _SKIPPED not in proc.stderr and "API impact" in proc.stderr
+    assert _hook_python.read_skips(repo) == []
+
+
+def test_empty_checkout_and_unrecorded_skip_reason_omits_recorded_interpreter(tmp_path: Path):
+    """#698: when no candidate imports agentteams and no interpreter was recorded, _at_why omits it."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    p14 = bin_dir / "python3.14"
+    p14.write_text(f"#!/bin/sh\nexec {shlex.quote(sys.executable)} -S \"$@\"\n")
+    p14.chmod(0o755)
+
+    env = _env([bin_dir])
+    repo = _repo(tmp_path, env)
+    hook = repo / ".git" / "hooks" / "pre-commit"
+    hook.parent.mkdir(parents=True, exist_ok=True)
+    hook.write_text("#!/bin/sh\n" + git_hooks._render_env_guard_block() + git_hooks._render_hook_block("", recorded_python=""))
+    hook.chmod(0o755)
+    proc = _change(repo, env)
+    assert proc.returncode == 0, proc.stderr
+    assert _SKIPPED in proc.stderr
+    skips = _hook_python.read_skips(repo)
+    assert len(skips) == 1
+    assert "can import agentteams" in skips[0]
+    assert "the recorded interpreter" not in skips[0]
+
+
+def test_in_tree_empty_import_path_requires_import_agentteams(tmp_path: Path):
+    """#698: from_git_config=True with no hookImportPath also requires import agentteams and omits recorded."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    p14 = bin_dir / "python3.14"
+    p14.write_text(f"#!/bin/sh\nexec {shlex.quote(sys.executable)} -S \"$@\"\n")
+    p14.chmod(0o755)
+
+    env = _env([bin_dir])
+    repo = _in_tree_repo(tmp_path, env)
+    git_hooks.install_pre_commit_hook(repo, agentteams_path=str(repo / ".venv" / "lib"))  # dropped -> empty
+    _run(repo, env, "config", "--local", "--unset-all", "agentteams.hookPython")
+    proc = _change(repo, env)
+    assert proc.returncode == 0, proc.stderr
+    assert _SKIPPED in proc.stderr
+    skips = _hook_python.read_skips(repo)
+    assert len(skips) == 1
+    assert "can import agentteams" in skips[0]
+    assert "the recorded interpreter" not in skips[0]

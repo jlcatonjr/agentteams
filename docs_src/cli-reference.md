@@ -874,6 +874,10 @@ orchestrator effort 'medium'`. A missing key is reported as not set. Only a reco
 live file; a live model is never printed. An orchestrator effort of `max` is not compared, because `effortLevel`
 does not take it. These lines are advisory and don't change the exit status.
 
+### `--enable-gate`
+
+Operator-only (`#563`; refused with exit `2` inside an agent session): one-step activation of the emitted Claude constitutional gate under `--project` (default `.`). Merges **only** the `hooks.PreToolUse` entry from `.claude/settings.hooks.example.json` into `.claude/settings.json` (preserving unrelated `sandbox`, `permissions`, `env`, and hook entries) and writes `.claude/hooks/agentteams-python` alongside its `agentteams-managed` `.gitignore` rule after verifying the interpreter can `import agentteams` on Python 3.11+. Refuses symlinks, `disableAllHooks: true`, or an unignored interpreter pin; supports `--dry-run` and `--json`.
+
 ### `--os-sandbox {on,off}`
 
 Overrides the brief's `os_sandbox` for this run. `off` suppresses every OS boundary agentteams emits for the

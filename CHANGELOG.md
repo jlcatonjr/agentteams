@@ -21,6 +21,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Safely emits `references/x-discourse-extraction.reference.md`, the `x-discourse-sweep` skill, static integrity-pinned `scripts/grok_x_worker.py`, `bus/wave1-request.json`, and `requirements-xsearch.txt` without overwriting existing user-edited wave requests or config.
   - Updated `project-description.schema.json`, `agentteams.1`, `docs_src/cli-reference.md`, `docs_src/api-reference/output-plan.md`, `docs_src/landing/api-cli-index.json`, and expanded `tests/test_x_discourse_templates.py`.
 
+### Fixed & Added (Open Issues Triage — #698, #697, #563)
+
+- **Pre-commit interpreter resolution (`agentteams/_hook_python.py`, `#698`):** When `checkout` / `agentteams.hookImportPath` is empty, the non-locked candidate loop now checks `import sys, agentteams` on Python 3.11+ so candidates lacking `agentteams` are skipped, and `_at_why` reports that `agentteams` could not be imported while omitting `"the recorded interpreter"` when none was recorded.
+- **Canonical relative `source_dir` (`agentteams/interop_helpers.py`, `agentteams/interop.py`, `agentteams/canonical.py`, `#697`):** Added `project_rel_source_dir()` so `export_to_cai()` and `materialize_canonical()` store project-relative `source_dir` (never leaking local machine home paths into hubs, `<render>/canonical/team.cai.json`, or packaged team zips), while `run_interop()` passes the resolved `source_dir` `Path` to WASM projection-notice checks.
+- **One-step operator gate wiring (`agentteams/frameworks/_claude_wiring_check.py`, `agentteams/cli/parser.py`, `agentteams/cli/app.py`, `#563`):** Added operator-only `agentteams --enable-gate` (refused inside agent sessions with exit `2`) to idempotently merge only the `hooks.PreToolUse` constitutional-gate entry from `.claude/settings.hooks.example.json` into `.claude/settings.json` and write `.claude/hooks/agentteams-python` with its `agentteams-managed` `.gitignore` rule.
+
+### Fixed (preserve explicit empty `tools: []` grants across framework renders — #808)
+
+- **Claude (`agentteams/frameworks/claude.py`):** `_map_allowed_tools` now keeps an explicit empty `tools: []` list as `tools: []` without warning (and `ClaudeAdapter.render_agent_file` avoids emitting `[]` when appending MCP/WASM grants), keeps the `Read, Grep, Glob` fallback only when front matter or an inline `tools: [...]` list is missing, and fails closed (`ValueError`) when a non-empty list maps to no Claude tool.
+- **Grok, Antigravity, and Codex (`agentteams/frameworks/grok.py`, `agentteams/capability_map.py`, `agentteams/frameworks/antigravity.py`, `agentteams/frameworks/codex.py`):** `GrokAdapter` refuses explicit `tools: []` fail-closed rather than widening via Claude's fallback; `AntigravityAdapter` and `canonical_tools_for_copilot_vscode` / `canonical_to_antigravity_tools` / `canonical_tools_for_antigravity` / `antigravity_declared_tools` emit and round-trip `tools: []` (with `commandExecutionPolicy: off`) instead of widening to `read_file`; and `CodexAdapter` emits `Declared tools: none.` with `sandbox_mode = "read-only"` and `raw: {"codex": "[]"}` rather than treating `tools: []` as undeclared.
+
 ### Added (Bus Lifecycle Governance, Pointer Hardening, Provenance & Doctor Health)
 
 - **G1 — Non-lossy `is_ack_reply` lifecycle (`agentteams/_coord_lifecycle.py`, `agentteams/_coord_notify.py`, `agentteams/_coord_dispatch.py`, `agentteams/coord.py`, `agentteams/coord_daemon.py`, `agentteams/mcp_servers/coord.py`):**

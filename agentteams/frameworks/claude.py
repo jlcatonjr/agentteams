@@ -46,8 +46,13 @@ import warnings
 from pathlib import Path
 from typing import Any
 
-from ._claude_wiring_check import gate_warnings
-from ._claude_wiring_check import verify_emitted_sandbox_merged as _verify_emitted_sandbox_merged
+from ._claude_wiring_check import (  # noqa: F401  (re-exported for existing callers)
+    GATE_HOOKS_DIR_BY_FRAMEWORK,
+    GATE_PIN_NAME,
+    gate_warnings,
+    verify_emitted_sandbox_merged as _verify_emitted_sandbox_merged,
+    verify_gate_interpreter,
+)
 from .base import FrameworkAdapter, inject_skill_front_matter, skill_description
 from ._sandbox_emit import (  # re-exported so existing importers keep resolving these from claude
     _DEFAULT_PROTECTED_READ_PATHS,
@@ -163,6 +168,7 @@ class ClaudeAdapter(FrameworkAdapter):
         name, description = _extract_name_description(content, agent_slug, manifest)
         # Map the per-agent tool scope BEFORE the VS Code front matter is stripped.
         allowed_tools = _map_allowed_tools(content, agent_slug)
+        base_tools = [] if allowed_tools == "[]" else [t for t in allowed_tools.split(", ") if t]
         mcp_block = None
         grant = _runner_grant(agent_slug, manifest)
         if grant is not None:
@@ -170,19 +176,20 @@ class ClaudeAdapter(FrameworkAdapter):
             # the narrowed read tools, and the server is defined inline, scoped to this subagent alone.
             from agentteams import runner_mcp
 
-            allowed_tools = ", ".join([allowed_tools, *runner_mcp.tool_names(grant["tools"])])
+            base_tools.extend(runner_mcp.tool_names(grant["tools"]))
             mcp_block = runner_mcp.claude_block(agent_slug, grant["tools"], "staged",
                                                 runner_mcp.interpreter())
         from agentteams.wasm_enforcement import wiring_tools  # P13: the pre-narrowing tools decide eligibility
 
         wasm_args = _wasm_wiring.wasm_agent_entry(manifest, "claude", agent_slug,
-                                                  wiring_tools(manifest, agent_slug, allowed_tools.split(", ")))
+                                                  wiring_tools(manifest, agent_slug, base_tools))
         if wasm_args is not None:
             # P11: an eligible agent's own agentteams_wasm copy (its grant in the launch flags), after the runner.
             from agentteams import wasm_mcp
 
-            allowed_tools = ", ".join([allowed_tools, *wasm_mcp.tool_names()])
+            base_tools.extend(wasm_mcp.tool_names())
             mcp_block = (mcp_block or "mcpServers:\n") + wasm_mcp.claude_entry(wasm_args, wasm_mcp.interpreter())
+        allowed_tools = ", ".join(base_tools) if base_tools else "[]"
         # A.5: Extract optional Claude-specific keys before stripping front matter.
         model, disallowed_tools, permission_mode = _extract_claude_optional_keys(content)
         model, effort = _claude_runtime(content, _resolve_claude_model(content, model, agent_slug), agent_slug, manifest)
@@ -419,7 +426,7 @@ def _read_template_asset(rel_path: str) -> str:
 
 
 #: Basename of the interpreter pin the constitutional gate reads beside itself (1.0 must-fix).
-GATE_PIN_NAME = "agentteams-python"
+# Name of the interpreter pin file written next to constitutional-gate.py (re-exported from _claude_wiring_check).
 #: The ignore file emitted beside the pin. Its first line carries the owned marker so the Grok guard
 #: (which never overwrites an unmarked file) can tell it is agentteams'.
 GATE_PIN_GITIGNORE = (
@@ -590,105 +597,6 @@ def render_gate(hook_text: str, manifest: dict[str, Any]) -> str:
     return apply_gate_policy(_apply_fail_closed_policy(hook_text, manifest), manifest_policy(manifest))
 
 
-#: Where each framework installs the constitutional gate (project-relative), for ``--check-wiring``.
-GATE_HOOKS_DIR_BY_FRAMEWORK: dict[str, str] = {
-    "claude": ".claude/hooks", "grok": ".grok/hooks",
-    "copilot-vscode": ".github/hooks", "copilot-cli": ".github/hooks",
-}
-_SCRUBBED_PY_ENV = ("PYTHONPATH", "PYTHONSTARTUP", "PYTHONHOME")
-
-
-def _pin_refusal(value: str, project_root: Path) -> str | None:
-    """Why the gate would refuse *value* as its pinned interpreter, else None (mirrors the hook's rules)."""
-    if not value or not os.path.isabs(value):
-        return "is not an absolute path"
-    if not os.path.basename(value).lower().startswith("python"):
-        return "does not name a python interpreter"
-    if not os.path.isfile(value) or not os.access(value, os.X_OK):
-        return "does not name an existing executable"
-    roots = [project_root.resolve()]
-    found, resolved = Path(os.path.abspath(value)), Path(os.path.realpath(value))
-
-    def inside(p: Path) -> bool:
-        return any(p == r or r in p.parents for r in roots)
-
-    if inside(found) or inside(resolved) or any((p / "pyvenv.cfg").is_file() and inside(p) for p in found.parents):
-        return "points inside the project tree, which agents can write"
-    return None
-
-
-def _imports_agentteams(argv: list[str], cwd: Path) -> bool:
-    """Whether ``argv + ["-c", ...]`` imports agentteams, run as the hook would (scrubbed env, hook dir cwd)."""
-    import subprocess
-
-    env = {k: v for k, v in os.environ.items() if k not in _SCRUBBED_PY_ENV}
-    try:
-        proc = subprocess.run(argv, cwd=str(cwd), env=env, capture_output=True, timeout=60, check=False)
-    except (OSError, subprocess.SubprocessError):
-        return False
-    return proc.returncode == 0
-
-
-def verify_gate_interpreter(project_root: Path, framework: str = "claude") -> tuple[bool, list[str]]:
-    """Check that some interpreter the constitutional gate will try can import agentteams (1.0 must-fix).
-
-    The harness runs the gate as ``python3``; when that cannot import agentteams the gate re-executes
-    under the pin beside it (``agentteams-python``). If neither works, every content-bearing write
-    gets ``ask``/``deny`` instead of a check. This prints the pin's value and resolved target, runs
-    ``<pin> -c "import agentteams"`` and the plain ``python3`` (with the gate's in-checkout
-    fallback), and fails with the exact fix when neither imports agentteams.
-
-    Args:
-        project_root: The generated project root.
-        framework: Selects the hooks directory (:data:`GATE_HOOKS_DIR_BY_FRAMEWORK`).
-
-    Returns:
-        ``(ok, messages)``; ``ok`` is True when no gate is installed or an interpreter works.
-
-    Raises:
-        Nothing.
-    """
-    import shutil
-
-    hooks_rel = GATE_HOOKS_DIR_BY_FRAMEWORK.get(framework)
-    hooks = project_root / hooks_rel if hooks_rel else None
-    if hooks is None or not (hooks / "constitutional-gate.py").is_file():
-        return True, ["gate interpreter: no constitutional gate installed — nothing to check."]
-    pin_file = hooks / GATE_PIN_NAME
-    messages: list[str] = []
-    pin_ok = False
-    try:
-        lines = pin_file.read_text(encoding="utf-8").splitlines()
-    except (OSError, UnicodeDecodeError):
-        lines = None
-    if lines is None:
-        messages.append(f"gate interpreter pin: {pin_file} is missing.")
-    else:
-        value = lines[0].strip() if lines else ""
-        refusal = _pin_refusal(value, project_root)
-        if refusal:
-            messages.append(f"gate interpreter pin: {value or '(empty)'} — REFUSED by the gate: it {refusal}.")
-        else:
-            pin_ok = _imports_agentteams([value, "-c", "import agentteams"], hooks)
-            messages.append(f"gate interpreter pin: {value} (resolves to {os.path.realpath(value)}) — "
-                            + ("imports agentteams." if pin_ok else "CANNOT import agentteams."))
-    python3 = shutil.which("python3")
-    root_fallback = str(Path(hooks / "constitutional-gate.py").resolve().parents[2])
-    py3_ok = bool(python3) and _imports_agentteams(
-        [python3, "-c", f"import sys; sys.path.insert(0, {root_fallback!r}); import agentteams"], hooks)
-    messages.append(f"hook command python3: {python3 or '(not on PATH)'} — "
-                    + ("imports agentteams." if py3_ok else "cannot import agentteams.")
-                    + " (The harness resolves python3 from its own PATH, which may differ from this shell's.)")
-    if pin_ok or py3_ok:
-        return True, messages
-    messages.append(
-        "ERROR: no interpreter the constitutional gate tries can import agentteams, so it cannot check "
-        "writes (it asks or denies each one). Fix: with the Python that has agentteams installed, run "
-        f"`<that-python> -c \"import sys; print(sys.executable)\" > {pin_file}` — or re-render this team "
-        "from that environment, which rewrites the pin — then re-run `agentteams --check-wiring`.")
-    return False, messages
-
-
 def verify_sandbox_wiring(project_root: Path,
                           manifest: dict[str, Any] | None = None) -> tuple[bool, list[str]]:
     """Verify an emitted sandbox boundary was actually merged into live settings (P1-3).
@@ -826,18 +734,20 @@ def _fallback_grant(agent: str | None, reason: str) -> str:
 def _map_allowed_tools(content: str, agent: str | None = None) -> str:
     """Map an agent's VS Code ``tools:`` list to a Claude ``tools:`` value.
 
-    Falls back to the read-only default, with a warning naming ``agent``, when there is no front matter (or it never
-    closes), no inline ``tools: [...]`` list, or a list none of whose tokens maps to a Claude tool.
+    An explicit empty list (``tools: []``) returns ``"[]"`` with no warning so the rendered agent keeps an explicit
+    empty grant. Falls back to the read-only default, with a warning naming ``agent``, when there is no front matter
+    (or it never closes) or no inline ``tools: [...]`` list. Refuses (raises ``ValueError``) when a non-empty list
+    maps to no Claude tool, rather than widening an unmapped scope.
 
     Args:
         content: The agent file, front matter included.
-        agent: The agent's slug, for the fallback warning.
+        agent: The agent's slug, for warnings and error messages.
 
     Returns:
-        The comma-separated Claude tool names.
+        The comma-separated Claude tool names, or ``"[]"`` for an explicit empty ``tools: []`` list.
 
     Raises:
-        Nothing. The fallback emits a ``UserWarning``.
+        ValueError: A non-empty ``tools: [...]`` list maps to no Claude tool.
     """
     yaml_text, _ = _parse_yaml_front_matter(content)
     if yaml_text is None:
@@ -846,6 +756,8 @@ def _map_allowed_tools(content: str, agent: str | None = None) -> str:
     if not tools_match:
         return _fallback_grant(agent, "no inline `tools: [...]` list")
     vscode_tools = [item.strip().strip("'\"") for item in tools_match.group(1).split(",") if item.strip()]
+    if not vscode_tools:
+        return "[]"
     mapped = claude_tool_names(vscode_tools)
     # `execute` already grants unrestricted Bash, which subsumes the scoped retrieval command.
     # Emitting both would read as though the scope constrained something when it constrains
@@ -853,7 +765,10 @@ def _map_allowed_tools(content: str, agent: str | None = None) -> str:
     if "Bash" in mapped and _RETRIEVAL_CLI_SCOPE in mapped:
         mapped.remove(_RETRIEVAL_CLI_SCOPE)
     if not mapped:
-        return _fallback_grant(agent, f"`tools: [{tools_match.group(1).strip()}]` maps to no Claude tool")
+        raise ValueError(
+            f"{agent or 'an agent'}: `tools: [{tools_match.group(1).strip()}]` maps to no Claude tool "
+            "(refused rather than widening to a default grant)"
+        )
     return ", ".join(mapped)
 
 

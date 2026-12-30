@@ -621,6 +621,16 @@ def _build_parser() -> argparse.ArgumentParser:
         "plain python3 can import agentteams, and fails with the fix when neither can.",
     )
     parser.add_argument(
+        "--enable-gate",
+        action="store_true",
+        dest="enable_gate",
+        default=False,
+        help="Operator-only (#563; refused inside an agent session): merge only the "
+        "PreToolUse constitutional-gate entry from .claude/settings.hooks.example.json into "
+        ".claude/settings.json and write the .claude/hooks/agentteams-python interpreter pin "
+        "with its .gitignore rule. Supports --project and --dry-run.",
+    )
+    parser.add_argument(
         "--term-check",
         nargs="?",
         const="",

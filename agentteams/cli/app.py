@@ -167,6 +167,9 @@ def _main_dispatch(
     if getattr(args, "enable_coord", False):
         from agentteams.cli.enable_coord import run_enable_coord_cli
         return run_enable_coord_cli(args)
+    if getattr(args, "enable_gate", False):
+        from agentteams.frameworks._claude_wiring_check import run_enable_gate_cli
+        return run_enable_gate_cli(args)
     if getattr(args, "coord_status", False):
         from agentteams import coord as _coord
         tf = Path(args.team_roots_file) if getattr(args, "team_roots_file", None) else None
