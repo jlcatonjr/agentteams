@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.17] - 2026-12-30
+
 ### Added (Phase 4B.1 — Generalized OS Keystore, `--key` / `--run-with-key` CLI & Opt-In Shell RC Advisory)
 
 - **Generalized OS keystore (`agentteams/keystore.py`, `agentteams/cli/keystore_commands.py`, `agentteams/cli/entry.py`):**
