@@ -112,14 +112,37 @@ except subprocess.TimeoutExpired:
 
 latest_run() { ls -1d "$STATE_DIR"/20??-??-?? 2>/dev/null | tail -1; }
 
+# Return 0 when <run_dir>/plan-levels.json marks <repo> under stage_fix_held (skip stage-fix, while still
+# allowing pending handoffs / stage-major / open-pr); return 1 otherwise.
+is_stage_fix_held() {
+  local run_dir="$1" repo="$2"
+  [[ -f "$run_dir/plan-levels.json" ]] || return 1
+  "$PY" -P - "$run_dir/plan-levels.json" "$repo" <<'EOF'
+import json, os, sys
+try:
+    data = json.load(open(sys.argv[1], encoding="utf-8"))
+except (OSError, ValueError):
+    sys.exit(1)
+held = data.get("stage_fix_held") if isinstance(data, dict) else None
+if not isinstance(held, dict):
+    sys.exit(1)
+target = os.path.realpath(sys.argv[2]).rstrip("/")
+for k in held:
+    if isinstance(k, str) and (k.rstrip("/") == sys.argv[2].rstrip("/") or os.path.realpath(k).rstrip("/") == target):
+        sys.exit(0)
+sys.exit(1)
+EOF
+}
+
 # Git toplevels of the run's fixable package findings under $REPOS_ROOT whose origin is github.com/$REPO_ORG/*
-# (one per line). No VULNSCAN_GITHUB_ORG configured: none (fails closed; a handoff never reaches a repo by default).
+# (one per line). Skips targets marked stage_fix_held in plan-levels.json when VULNSCAN_INCLUDE_HELD!=1.
+# No VULNSCAN_GITHUB_ORG configured: none (fails closed; a handoff never reaches a repo by default).
 fix_repos() {
-  local t top url
+  local run_dir="$1" t top url
   if [[ -z "$REPO_ORG" ]]; then
     echo "  no VULNSCAN_GITHUB_ORG in $REMEDIATION_CONF: no repository is handed off" >&2; return 0
   fi
-  "$PY" -P - "$1/summary.json" <<'EOF' | sort -u | while IFS= read -r t; do
+  "$PY" -P - "$run_dir/summary.json" <<'EOF' | sort -u | while IFS= read -r t; do
 import json, sys
 for f in json.load(open(sys.argv[1]))["findings"]:
     if f.get("kind") == "package" and f.get("fix") and not f.get("malicious") and f["target"].startswith("/"):
@@ -129,7 +152,15 @@ EOF
     top="$(hgit -C "$t" rev-parse --show-toplevel 2>/dev/null)" || continue
     url="$(hgit -C "$top" remote get-url origin 2>/dev/null || true)"
     org_re="${REPO_ORG//./\\.}"   # dots in the org match literally
-    if [[ "$url" =~ github\.com[:/]$org_re/ ]]; then echo "$top"; else echo "  skipped (not $REPO_ORG: ${url:-no origin}): $top" >&2; fi
+    if [[ "$url" =~ github\.com[:/]$org_re/ ]]; then
+      if [[ "${VULNSCAN_INCLUDE_HELD:-0}" != 1 ]] && is_stage_fix_held "$run_dir" "$top"; then
+        echo "  skipped (stage_fix_held in plan-levels.json): $top" >&2
+      else
+        echo "$top"
+      fi
+    else
+      echo "  skipped (not $REPO_ORG: ${url:-no origin}): $top" >&2
+    fi
   done | sort -u
 }
 

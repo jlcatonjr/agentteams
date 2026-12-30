@@ -31,6 +31,7 @@ the roots it proposes.
 
 from __future__ import annotations
 
+import datetime as _dt
 import json
 import os
 import re
@@ -544,10 +545,54 @@ def stage_major_packages(plan: str, repo: Path, *, beside: bool = False) -> list
     return list(dict.fromkeys(found))
 
 
-def _major_next(plans: list[tuple[str, str]]) -> dict[str, dict[str, Any]]:
+def _has_fix_row(plan: str) -> bool:
+    """Return whether ``plan`` has any ``action == "fix"`` row (or composer fix) that ``stage-fix`` would apply."""
+    section: str | None = ""
+    for line in plan.splitlines():
+        if line.startswith("## "):
+            if line == "## composer":
+                section = "composer"
+            else:
+                m = _PLAN_NPM.fullmatch(line)
+                section = m.group(1) if m else None
+            continue
+        if section == "composer":
+            if line.startswith("- "):
+                return True
+            continue
+        if section is None or not line.startswith("|"):
+            continue
+        cells = [c.strip() for c in line.split("|")[1:]]
+        action_at = 4 if section == "" else 3
+        if len(cells) > action_at and cells[action_at] == "fix":
+            return True
+    return False
+
+
+def _stage_major_ran_for_plan(target: str, rows: list[dict[str, Any]], today: str) -> bool:
+    """Return whether ``stage-major`` has already been recorded for ``target`` at its current fix plan."""
+    from agentteams.vulnscan import retry_guard
+
+    now = retry_guard.plan_digest(target)
+    for r in reversed(rows):
+        if r.get("op") == "stage-major" and r.get("target") == target:
+            try:
+                day = _dt.datetime.fromisoformat(str(r["ts"])).astimezone().date().isoformat()
+            except (KeyError, ValueError):
+                return True
+            if not now:
+                return day == today
+            then = retry_guard.plan_digest(target, day)
+            return bool(then and then == now)
+    return False
+
+
+def _major_next(plans: list[tuple[str, str]], today: str = "") -> dict[str, dict[str, Any]]:
     """Return ``{target: {"since", "packages"[, "after"]}}`` for the plans whose next step is ``stage-major``.
 
     See the caller. ``after: "fix-pr"`` marks the second case (vfr-b.B2): the plan's ``fix`` rows already have their PR.
+    ``after: "no-fix-rows"`` marks a plan with zero ``action == "fix"`` rows and takeable ``major-held`` rows so
+    ``stage-major`` runs immediately without requiring a sacrifice ``stage-fix`` failure first.
     """
     from agentteams.vulnscan import executor, ledger, retry_guard   # lazy: the executor imports this module
 
@@ -555,6 +600,7 @@ def _major_next(plans: list[tuple[str, str]]) -> dict[str, dict[str, Any]]:
         rows = ledger.read()
     except (OSError, ValueError):   # an untrusted ledger marks nothing; the executor refuses on it anyway
         return {}
+    day = today or _dt.date.today().isoformat()
     staged = {r.rstrip("/") for rec in executor.staged_records() if isinstance(r := rec.get("repo"), str)}
     out: dict[str, dict[str, Any]] = {}
     for target, text in plans:
@@ -569,6 +615,38 @@ def _major_next(plans: list[tuple[str, str]]) -> dict[str, dict[str, Any]]:
         packages = stage_major_packages(text, Path(target), beside=True) if since else []
         if packages:
             out[target] = {"since": since, "packages": packages, "after": "fix-pr"}
+            continue
+        if not _has_fix_row(text):
+            if retry_guard.UPSTREAM_DETAIL in retry_guard.futile_reason("stage-fix", target, rows):
+                continue
+            if _stage_major_ran_for_plan(target, rows, day):
+                continue
+            packages = stage_major_packages(text, Path(target))
+            if packages:
+                out[target] = {"since": day, "packages": packages, "after": "no-fix-rows"}
+    return out
+
+
+def _stage_fix_held(plans: list[tuple[str, str]], today: str = "") -> dict[str, dict[str, str]]:
+    """Return ``{target: {"since": date, "reason": str}}`` for remediate-level targets where ``stage-fix`` is held.
+
+    A target is included when :func:`.retry_guard.futile_reason` holds ``stage-fix`` at the current plan hash,
+    or when the current plan has zero ``action == "fix"`` rows.
+    """
+    from agentteams.vulnscan import ledger, retry_guard
+
+    try:
+        rows = ledger.read()
+    except (OSError, ValueError):
+        return {}
+    day = today or _dt.date.today().isoformat()
+    out: dict[str, dict[str, str]] = {}
+    for target, text in plans:
+        if reason := retry_guard.futile_reason("stage-fix", target, rows):
+            found = retry_guard._last_futile(target, rows, "stage-fix")
+            out[target] = {"since": found[0] if found else day, "reason": reason}
+        elif not _has_fix_row(text):
+            out[target] = {"since": day, "reason": "no fix rows in current plan"}
     return out
 
 
@@ -578,21 +656,22 @@ def write_plan_levels(run_dir: Path) -> Path:
     The MCP server runs in the agent container without the registry; it reads this file to mark those
     plans (:func:`agentteams.vulnscan.mcp.Server`). The executor enforces the level either way.
 
-    It also records (``major_next``) each remediate-level plan whose next step is ``stage-major``, because the
-    agent never sees in its own run the result of a ``stage-fix`` it requested (the executor serves requests
-    after it): the repository's last ``stage-fix`` found nothing fixable without a major jump and is held at
-    this plan (:func:`.retry_guard.major_next_since`), no ``stage-major`` followed, no fix is staged for it, and
-    the plan has no ``fix`` row but has ``major-held`` rows ``stage-major`` can take (:func:`stage_major_packages`).
-    Or (vfr-b.B2, ``"after": "fix-pr"``): the plan has ``fix`` rows too, but its last non-major PR was opened at this
-    plan and no ``stage-major`` followed (:func:`.retry_guard.major_beside_since`), so the major rows go next, beside
-    that PR.
+    It also records:
+    - ``major_next``: each remediate-level plan whose next step is ``stage-major`` — held ``stage-fix``
+      (:func:`.retry_guard.major_next_since`), ``fix`` rows already have their PR
+      (:func:`.retry_guard.major_beside_since`, ``"after": "fix-pr"``), or zero ``action == "fix"`` rows with
+      takeable ``major-held`` rows (``"after": "no-fix-rows"``).
+    - ``stage_fix_held``: each remediate-level target whose ``stage-fix`` is already held by ``retry_guard`` at the
+      current plan hash or whose plan has zero ``action == "fix"`` rows, so neither the remediation agent nor
+      operator wrappers submit doomed daily ``stage-fix`` calls.
 
     Args:
         run_dir: The run directory (host side, before the agent starts).
 
     Returns:
         The file written: ``{"scan_only": {target: level}, "registry_problem": str,
-        "major_next": {target: {"since": date, "packages": [name, ...][, "after": "fix-pr"]}}}``.
+        "major_next": {target: {"since": date, "packages": [name, ...][, "after": ...]}},
+        "stage_fix_held": {target: {"since": date, "reason": str}}}``.
     """
     try:
         entries = registry.load()
@@ -610,8 +689,10 @@ def write_plan_levels(run_dir: Path) -> Path:
             scan_only[m.group(1)] = entry.level
         elif m:
             remediate.append((m.group(1), text))
-    major_next = {} if problem else _major_next(remediate)
+    today = run_dir.name if re.fullmatch(r"\d{4}-\d{2}-\d{2}", run_dir.name) else _dt.date.today().isoformat()
+    major_next = {} if problem else _major_next(remediate, today)
+    stage_fix_held = {} if problem else _stage_fix_held(remediate, today)
     path = run_dir / mcp.PLAN_LEVELS_FILE
-    path.write_text(json.dumps({"scan_only": scan_only, "registry_problem": problem, "major_next": major_next},
-                               indent=2), encoding="utf-8")
+    path.write_text(json.dumps({"scan_only": scan_only, "registry_problem": problem, "major_next": major_next,
+                                "stage_fix_held": stage_fix_held}, indent=2), encoding="utf-8")
     return path
