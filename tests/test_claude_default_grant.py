@@ -1,8 +1,9 @@
 """An agent with no usable tool scope gets a read-only Claude grant, with a warning naming it (IM item 42, G-04-9).
 
-``_map_allowed_tools`` falls back when there is no front matter (including front matter that never closes), no inline
-``tools: [...]`` list, or a list none of whose tokens maps to a Claude tool. The fallback used to be
-``Bash, Read, Write, Edit``: write access and an unrestricted shell for exactly the agent nobody scoped (C-3).
+``_map_allowed_tools`` falls back when there is no front matter (including front matter that never closes) or no
+inline ``tools: [...]`` list. An explicit empty ``tools: []`` list stays an explicit empty grant (``tools: []``) with
+no warning, and a non-empty list none of whose tokens maps to a Claude tool fails closed (``ValueError``) rather than
+widening.
 """
 
 from __future__ import annotations
@@ -21,8 +22,6 @@ CASES = {
     "unclosed front matter": "---\nname: Loose\ndescription: \"x\"\n\n# Loose\n",
     "no tools list": "---\nname: Loose\ndescription: \"x\"\n---\n\n# Loose\n",
     "block-form tools": "---\nname: Loose\ndescription: \"x\"\ntools:\n  - read\n---\n\n# Loose\n",
-    "unmapped tokens": "---\nname: Loose\ndescription: \"x\"\ntools: ['frobnicate']\n---\n\n# Loose\n",
-    "empty list": "---\nname: Loose\ndescription: \"x\"\ntools: []\n---\n\n# Loose\n",
 }
 
 
@@ -50,13 +49,25 @@ def test_the_warning_says_which_scope_was_missing() -> None:
         "unclosed front matter": "no front matter",
         "no tools list": "no inline `tools: [...]` list",
         "block-form tools": "no inline `tools: [...]` list",
-        "unmapped tokens": "maps to no Claude tool",
-        "empty list": "maps to no Claude tool",
     }
     for case, reason in reasons.items():
         with pytest.warns(UserWarning) as caught:
             claude_mod._map_allowed_tools(CASES[case], agent="loose-agent")
         assert reason in str(caught[0].message), case
+
+
+def test_explicit_empty_tools_list_stays_empty_without_warning() -> None:
+    empty = "---\nname: Blind\ndescription: \"x\"\ntools: []\n---\n\n# Blind\n"
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        rendered = ClaudeAdapter().render_agent_file(empty, "blind-coder", {})
+    assert _tools_line(rendered) == "tools: []"
+
+
+def test_nonempty_unmapped_tools_list_fails_closed() -> None:
+    unmapped = "---\nname: Loose\ndescription: \"x\"\ntools: ['frobnicate']\n---\n\n# Loose\n"
+    with pytest.raises(ValueError, match="maps to no Claude tool"):
+        ClaudeAdapter().render_agent_file(unmapped, "loose-agent", {})
 
 
 def test_a_scoped_agent_neither_falls_back_nor_warns() -> None:
