@@ -690,7 +690,7 @@ def _ide_overlays(root: Path) -> tuple[list[str], int]:
             sdata = None
         if isinstance(sdata, dict):
             hooks_blob = json.dumps(sdata.get("hooks") or {})
-            if "agentteams.coord" in hooks_blob:
+            if "agentteams.coord" in hooks_blob or "agentteams coord" in hooks_blob:
                 from agentteams.cli.enable_coord import CLAUDE_COORD_DENY_RULES
 
                 deny = (sdata.get("permissions") or {}).get("deny") if isinstance(sdata.get("permissions"), dict) else []
@@ -710,6 +710,13 @@ def _surface_version_drift(root: Path) -> tuple[list[str], int]:
     from agentteams.cli.all_surfaces_switch import surface_version_drift_lines
 
     return surface_version_drift_lines(root)
+
+
+def _coord_and_toolchain(root: Path) -> tuple[list[str], int]:
+    """Report .venv/toolchain.lock/build-log drift, coord MCP env vars, and hook portability."""
+    from agentteams._doctor_coord import coord_and_toolchain_lines
+
+    return coord_and_toolchain_lines(root)
 
 
 def _shell_rc_advisories() -> tuple[list[str], int]:
@@ -750,6 +757,7 @@ def run_doctor(project: str | None, *, check_shell_rc: bool = False) -> int:
                 ("Signing governance", lambda: _signing_governance(root)),
                 ("Agentteams source", lambda: _agentteams_source(root)),
                 ("Surface version drift", lambda: _surface_version_drift(root)),
+                ("Coord & toolchain health", lambda: _coord_and_toolchain(root)),
                 ("Constitutional gate", lambda: _constitutional_gate(root)),
                 ("Agent runtime (model / effort)", lambda: _agent_runtime(root, brief)),
                 ("Control-plane protection", lambda: (_control_plane_field(root, brief), 0)),

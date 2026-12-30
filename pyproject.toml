@@ -4,7 +4,8 @@
 # No `wheel`: setuptools >= 70.1 builds wheels itself and has no required dependencies, so this is the whole
 # isolated build environment (`wheel` would add an unpinned `packaging`).
 requires = ["setuptools==84.2.1"]
-build-backend = "setuptools.build_meta"
+build-backend = "agentteams._build_meta"
+backend-path = ["."]
 
 [project]
 name = "agentteams"

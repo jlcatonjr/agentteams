@@ -167,24 +167,31 @@ def _check_sender_is_management_repo(sender_root: Path) -> tuple[bool, str]:
 
 def _read_receiver_authorized_managers(receiver_root: Path) -> tuple[set[str], str]:
     """Return ``(authorized_manager_slugs, rel_source)`` for *receiver_root* (fail-closed)."""
-    # 1. Explicit authorized-managers.txt takes precedence when present.
-    if not _has_symlink_component(receiver_root, AUTHORIZED_MANAGERS_REL):
-        roster_path = receiver_root / AUTHORIZED_MANAGERS_REL
-        if roster_path.is_file():
-            raw = _read_regular_nofollow(roster_path, max_bytes=_MAX_DESCRIPTOR_BYTES)
-            if raw is None:
-                return set(), AUTHORIZED_MANAGERS_REL
-            try:
-                text = raw.decode("utf-8")
-            except UnicodeDecodeError:
-                return set(), AUTHORIZED_MANAGERS_REL
-            managers = {
-                _normalize_manager_slug(line)
-                for line in text.splitlines()
-                if line.strip() and not line.strip().startswith("#")
-            }
-            managers.discard("")
-            return managers, AUTHORIZED_MANAGERS_REL
+    from agentteams.cli._directive_paths import parse_roster_file, resolve_directive_team_root
+    from agentteams.cli.management_directives import MGMT_DIRECTIVES_LOG_REL, MgmtDirectiveError
+
+    # 1. Explicit authorized-managers.txt (top-level or surface dir) takes precedence when present.
+    try:
+        resolved_dir = resolve_directive_team_root(
+            receiver_root,
+            roster_rel=AUTHORIZED_MANAGERS_REL,
+            ledger_rel=MGMT_DIRECTIVES_LOG_REL,
+            error_cls=MgmtDirectiveError,
+        )
+    except MgmtDirectiveError:
+        return set(), AUTHORIZED_MANAGERS_REL
+
+    roster_path = resolved_dir / AUTHORIZED_MANAGERS_REL
+    if not _has_symlink_component(resolved_dir, AUTHORIZED_MANAGERS_REL) and roster_path.is_file():
+        raw = _read_regular_nofollow(roster_path, max_bytes=_MAX_DESCRIPTOR_BYTES)
+        if raw is None:
+            return set(), AUTHORIZED_MANAGERS_REL
+        managers = parse_roster_file(roster_path)
+        try:
+            rel = roster_path.relative_to(receiver_root).as_posix()
+        except ValueError:
+            rel = AUTHORIZED_MANAGERS_REL
+        return managers, rel
 
     # 2. Fall back to management-authority.json, then brief descriptors.
     candidates = (MANAGEMENT_AUTHORITY_REL_PATH, *TEAM_DESCRIPTOR_CANDIDATES)

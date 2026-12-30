@@ -428,3 +428,45 @@ def test_capability_key_set_is_pinned():
                 "hooks", "mcpServers", "permissionMode", "skills"}
     assert required <= CAPABILITY_FRONT_MATTER_KEYS
     assert _CAPABILITY_FRONT_MATTER_KEYS is CAPABILITY_FRONT_MATTER_KEYS
+
+
+# --- v1.7.14 G6b: Antigravity YAML block-list capability parsing -----------
+
+def test_parse_capability_list_supports_yaml_block_lists_and_fails_closed():
+    from agentteams.front_matter_merge import _parse_capability_list
+
+    assert _parse_capability_list("\n  - read_file\n  - run_command\n  - ask_question", key="tools") == frozenset({
+        "read_file", "run_command", "ask_question"
+    })
+    assert _parse_capability_list('\n  - "read_file"\n  - \'write_file\'', key="tools") == frozenset({
+        "read_file", "write_file"
+    })
+    # Malformed, commented, empty, or mapping block lists MUST fail closed (None)
+    assert _parse_capability_list("[]", key="tools") is None
+    assert _parse_capability_list("\n  - read_file\n  - write_file # comment", key="tools") is None
+    assert _parse_capability_list("\n  - read_file\n  extra: true", key="tools") is None
+    assert _parse_capability_list("\n  - \"unbalanced", key="tools") is None
+
+
+def test_antigravity_yaml_block_list_merge_narrowing_widening_and_unparseable():
+    baseline = {"name": "orch", "tools": "\n  - read_file\n  - write_file"}
+    on_disk = "---\nname: orch\ntools:\n  - read_file\n  - write_file\n---\n\nbody\n"
+    rendered_narrow = "---\nname: orch\ntools:\n  - read_file\n---\n\nbody\n"
+    merged_n, applied_n, proposals_n = _merge_front_matter(rendered_narrow, on_disk, baseline)
+    assert merged_n["tools"] == "\n  - read_file"
+    assert any("narrowed" in a and "write_file" in a for a in applied_n)
+    assert proposals_n == []
+
+    # Widening (adding ask_question) proposes cleanly WITHOUT falsely reporting "could not be parsed"
+    rendered_wide = "---\nname: orch\ntools:\n  - read_file\n  - write_file\n  - ask_question\n---\n\nbody\n"
+    merged_w, applied_w, proposals_w = _merge_front_matter(rendered_wide, on_disk, baseline)
+    assert merged_w["tools"] == "\n  - read_file\n  - write_file"
+    assert applied_w == []
+    assert proposals_w and not any("could not be parsed" in p for p in proposals_w)
+
+    # Unparseable block-list on disk fails closed even when untouched and template moved
+    bad_disk = "---\nname: orch\ntools:\n  - read_file\n  - write_file # stray\n---\n\nbody\n"
+    bad_base = {"name": "orch", "tools": "\n  - read_file\n  - write_file # stray"}
+    _, applied_b, proposals_b = _merge_front_matter(rendered_wide, bad_disk, bad_base)
+    assert applied_b == []
+    assert any("could not be parsed" in p for p in proposals_b)

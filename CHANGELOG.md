@@ -6,12 +6,40 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (Phase 4B.1 — Generalized OS Keystore, `--key` / `--run-with-key` CLI & Opt-In Shell RC Advisory)
+
+- **Generalized OS keystore (`agentteams/keystore.py`, `agentteams/cli/keystore_commands.py`, `agentteams/cli/entry.py`):**
+  - Added stdlib-only, integrity-pinned `agentteams/keystore.py` under `DEFAULT_SERVICE = "agentteams-api-keys"` (preserving `agentteams/collab_watch/keystore.py` at `SERVICE = "agentteams-collab-watch-reviewer"` for backward compatibility) with macOS `/usr/bin/security` and Linux `secret-tool` backends, executable custody checks, Condition-6 agent-session refusal, and TTY-only mutating operations.
+  - Added fast-path CLI dispatch for `agentteams --key {store,status,rotate,delete} <provider>` and `agentteams --run-with-key <provider> [--verify-sha256 <hex>] -- <cmd...>` with allowlisted provider-to-env mapping, scrubbed child environment, `RLIMIT_CORE=0`, and exact executable/script SHA-256 verification.
+- **Opt-in shell-rc plaintext-key advisory (`agentteams/env_hygiene.py`, `agentteams/doctor.py`, `agentteams/cli/parser.py`):**
+  - Added `audit_shell_rc_files()` and opt-in `--check-shell-rc` scanning `~/.zshrc` and `~/.bashrc` (`O_NOFOLLOW`, zero secret value logging, `"low"` severity advisory only; existing `.env` HALT rules unchanged).
+
 ### Added (Phase 2 Opt-In Layer-1 X-Discourse Feature Switch)
 
 - **Opt-in Layer-1 X-discourse scaffolding (`agentteams/_x_discourse.py`, `agentteams/output_plan.py`, `agentteams/analyze.py`, `agentteams/cli/parser.py`, `agentteams/feature_catalog.py`):**
   - Added `--x-discourse` CLI flag and `brief.json` `x_discourse` opt-in switch (default `false` so unrelated repositories never receive X-discourse files unless opted in).
   - Safely emits `references/x-discourse-extraction.reference.md`, the `x-discourse-sweep` skill, static integrity-pinned `scripts/grok_x_worker.py`, `bus/wave1-request.json`, and `requirements-xsearch.txt` without overwriting existing user-edited wave requests or config.
   - Updated `project-description.schema.json`, `agentteams.1`, `docs_src/cli-reference.md`, `docs_src/api-reference/output-plan.md`, `docs_src/landing/api-cli-index.json`, and expanded `tests/test_x_discourse_templates.py`.
+
+### Added (Bus Lifecycle Governance, Pointer Hardening, Provenance & Doctor Health)
+
+- **G1 — Non-lossy `is_ack_reply` lifecycle (`agentteams/_coord_lifecycle.py`, `agentteams/_coord_notify.py`, `agentteams/_coord_dispatch.py`, `agentteams/coord.py`, `agentteams/coord_daemon.py`, `agentteams/mcp_servers/coord.py`):**
+  - Renamed `is_unsigned_ack_reply_envelope` to `is_non_directive_ack_reply_envelope` (retaining alias).
+  - Preserved substantive `is_ack_reply` results while auto-archiving Gate-1 `ML-DSA-87`-verified boilerplate `closed` receipts and TTL-aged `closed` receipts (`>= 24h`), added `.hook-seen-acks.json` turn suppression for seen `closed` acks, and added `coord_ack_replies` batch archive tool.
+- **G2 & G3 — Live-LS probing, canonical `team-projects.json`, provisional discovery & provisioning defaults (`agentteams/_coord_team_projects.py`, `agentteams/_coord_runtime.py`, `agentteams/cli/coord_provision.py`, `agentteams/feature_catalog.py`):**
+  - Consolidated `team-projects.json` at `~/.agentteams/team-projects.json` (`flock`, `O_NOFOLLOW`, `0600` atomic write) with one-time migration and fail-closed `1:1` workspace-storage provisional discovery.
+  - Enforced Connect-RPC HTTP status distinction (`401`/`403` rejected when paired `csrf_token` supplied) and unconditional `new_addr` probe on cold/dead state in `publish_agy_runtime` / `record_active_session`.
+  - Defaulted `coordination_protocol.queue_mode` to `"maildir"` and enabled coord auto-enrollment on `--update --merge`.
+- **G4 — Governed deliverable/worktree pointers, surface-aware directive ledger & Mode 2B deferral (`agentteams/mcp_servers/_coord_pointer.py`, `agentteams/_coord_mode2b_supervisor.py`, `agentteams/cli/_directive_paths.py`, `agentteams/_coord_dispatch.py`, `agentteams/_coord_auto_spawn.py`):**
+  - Expanded pointer allowlist to `reports/`, `plans/`, `docs/`, `fleet/runs/` (`.md`, `.csv`, `.json`, `.txt`, `.bib`) with `O_NOFOLLOW` linked-worktree resolution, nested `.git` exclusion, Rule S-1/S-8 scans outside handoff directories, and non-directive `pointer-not-found` Mode 2B deferral.
+  - Added fail-closed monotonic `management-directives.log.csv` union (`max(uses)` / `min(max_uses)`) and surface roster resolution.
+- **G5 — `coord_claim` thread affinity, `exclude_directives` & `coord wait` single-waiter lock (`agentteams/_coord_lifecycle.py`, `agentteams/mcp_servers/coord.py`, `agentteams/coord.py`):**
+  - Enforced `_coord_threads` active-thread affinity on unfiltered `coord_claim`, added `exclude_ack_replies`/`exclude_directives`/`steal_unowned` and `--exclude-directives` server enforcement, defaulted `coord wait --bus-dir` to `~/.agentteams/bus` when `--team` is set, and added single-waiter `0600` `O_NOFOLLOW` lock.
+- **G6a & G7 — Portable CLI hooks, build provenance, `coord` doctor check & CI sync (`agentteams/_build_meta.py`, `agentteams/_doctor_coord.py`, `agentteams/cli/enable_coord.py`, `agentteams/cli/app.py`, `agentteams/source_provenance.py`, `agentteams/local_ci.py`, `docs_src/explorer-features.json`):**
+  - Added `agentteams coord` subcommand dispatch, portable `agentteams coord hook-check` hook commands, `--allow-peer-pointers` default-on on `--enable-coord`, `Edit(...)`/`Read(...)` deny rules, wheel/sdist build metadata injection (`_build_meta`), doctor coord & toolchain lock drift diagnostics, and automatic `explorer_sync --check` in `local_ci`.
+- **G6b — YAML block-list capability parsing & Antigravity bridge guidance (`agentteams/front_matter_merge.py`, `agentteams/frameworks/antigravity.py`):**
+  - Added strict YAML block-list (`- item`) parsing to `_parse_capability_list` and fail-closed unparseable capability reporting in `_merge_front_matter` so Antigravity/Goose/Codex `tools:` blocks are checked accurately during `--update --merge`.
+  - Qualified Antigravity `bridge_rule` `ask_question` guidance to reflect fresh generation vs `--reconcile-front-matter --reconcile-apply` adoption.
 
 ## [1.7.13] - 2026-12-29
 

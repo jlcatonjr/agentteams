@@ -132,6 +132,7 @@ def test_linux_read_status_store_delete_argv(tmp_path: Path):
 
 def test_run_with_key_scrubs_env_and_verifies_sha256_on_script(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     tool = _fake_tool(tmp_path)
+    interp = _fake_tool(tmp_path, "python3")
     script = tmp_path / "worker.py"
     script.write_text("print('ok')\n", encoding="utf-8")
     digest = hashlib.sha256(script.read_bytes()).hexdigest()
@@ -151,7 +152,7 @@ def test_run_with_key_scrubs_env_and_verifies_sha256_on_script(tmp_path: Path, m
 
     rc = ks.run_with_key(
         "xai",
-        [sys.executable, str(script), "--flag"],
+        [interp, str(script), "--flag"],
         verify_sha256=digest,
         platform="darwin",
         session=lambda: None,
@@ -170,7 +171,7 @@ def test_run_with_key_scrubs_env_and_verifies_sha256_on_script(tmp_path: Path, m
     with pytest.raises(ks.KeyUnavailable, match="SHA-256 mismatch"):
         ks.run_with_key(
             "xai",
-            [sys.executable, str(script)],
+            [interp, str(script)],
             verify_sha256="0" * 64,
             platform="darwin",
             session=lambda: None,
@@ -183,7 +184,7 @@ def test_run_with_key_scrubs_env_and_verifies_sha256_on_script(tmp_path: Path, m
     with pytest.raises(ks.KeyUnavailable, match="-m or -c"):
         ks.run_with_key(
             "xai",
-            [sys.executable, "-c", "print(1)"],
+            [interp, "-c", "print(1)"],
             verify_sha256=digest,
             platform="darwin",
             session=lambda: None,

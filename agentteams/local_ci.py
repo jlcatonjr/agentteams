@@ -660,6 +660,47 @@ def run_local_ci(
                 "skipped_reason": None,
             })
 
+        # G7: Run explorer_sync --check automatically when docs_src/explorer-features.json is present.
+        manifest_file = clone_dir / "docs_src" / "explorer-features.json"
+        if manifest_file.is_file() and not any(c["name"] == "explorer-feature-sync" for c in check_results):
+            exp_argv = [python_path, "-m", "agentteams.explorer_sync", "--check", "--project", "."]
+            t0 = time.monotonic()
+            if (clone_dir / "agentteams" / "__init__.py").is_file():
+                try:
+                    proc = subprocess.run(
+                        exp_argv, cwd=str(clone_dir), env=child_env,
+                        capture_output=True, text=False, timeout=120,
+                        check=False, stdin=subprocess.DEVNULL,
+                    )
+                    rc = proc.returncode
+                    combined = proc.stdout + b"\n---STDERR---\n" + proc.stderr
+                except subprocess.TimeoutExpired as exc:
+                    rc = 124
+                    out_b = exc.stdout if isinstance(exc.stdout, bytes) else b""
+                    err_b = exc.stderr if isinstance(exc.stderr, bytes) else b""
+                    combined = out_b + b"\n---TIMEOUT---\n" + err_b
+                except OSError as exc:
+                    rc = 127
+                    combined = redact_home_paths(str(exc), home).encode("utf-8", errors="replace")
+            else:
+                from agentteams import explorer_sync
+
+                rep = explorer_sync.check_explorer_feature_sync(clone_dir)
+                rc = 0 if rep.ok else 1
+                combined = explorer_sync.format_explorer_report(rep).encode("utf-8", errors="replace")
+            if rc != 0:
+                overall_pass = False
+            check_results.append({
+                "name": "explorer-feature-sync",
+                "argv": [redact_home_paths(a, home) for a in exp_argv],
+                "required": True,
+                "exit_code": rc,
+                "status": "pass" if rc == 0 else "fail",
+                "duration_s": round(max(0.0, time.monotonic() - t0), 3),
+                "log_sha256": hashlib.sha256(combined).hexdigest(),
+                "skipped_reason": None,
+            })
+
         if run_container and cfg.linux_container is not None:
             _write_active_state(
                 active_path, repo_id=repo_id, commit_sha=commit_sha, started_at_utc=started_at,

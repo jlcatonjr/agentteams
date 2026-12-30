@@ -122,22 +122,19 @@ def build_host_readiness_summary(
             tp_bound = False
 
     rostered_managers: list[str] = []
-    for rel in (
-        "references/authorized-managers.txt",
-        ".agents/references/authorized-managers.txt",
-        ".github/agents/references/authorized-managers.txt",
-    ):
-        cand = repo_root / rel
-        if cand.is_file() and not cand.is_symlink():
-            try:
-                for line in cand.read_text(encoding="utf-8").splitlines():
-                    s = line.strip()
-                    if s and not s.startswith("#"):
-                        rostered_managers.append(s)
-            except OSError as exc:
-                _LOG.debug("ignoring unreadable roster %s: %s", cand, exc)
-            if rostered_managers:
-                break
+    from agentteams.cli._directive_paths import parse_roster_file, resolve_directive_team_root
+    from agentteams.cli.management_directives import AUTHORIZED_MANAGERS_REL, MGMT_DIRECTIVES_LOG_REL, MgmtDirectiveError
+
+    try:
+        resolved_dir = resolve_directive_team_root(
+            repo_root,
+            roster_rel=AUTHORIZED_MANAGERS_REL,
+            ledger_rel=MGMT_DIRECTIVES_LOG_REL,
+            error_cls=MgmtDirectiveError,
+        )
+        rostered_managers = sorted(parse_roster_file(resolved_dir / AUTHORIZED_MANAGERS_REL))
+    except MgmtDirectiveError as exc:
+        _LOG.debug("roster resolution skipped for %s: %s", repo_root, exc)
 
     operator_commands: list[str] = []
     if slug and not keyring_ok:
@@ -196,10 +193,6 @@ def auto_provision_coord(manifest: dict[str, Any], project_root: Path) -> dict[s
 
     disc = discover_team_id(project_root)
     eff_team = disc.team_id or (str(opts.get("team_id") or "").strip() or None)
-    if is_update_or_merge:
-        explicit_opt_in = (opts.get("auto_enable_coord") is True) or (opts.get("coord_receiver") is not None)
-        if not explicit_opt_in and not _repo_already_enrolled(project_root, eff_team):
-            return {"status": "skipped-unenrolled-update"}
 
     from agentteams.cli.enable_coord import enable_coord_fleet
 

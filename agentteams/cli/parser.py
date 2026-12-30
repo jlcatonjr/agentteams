@@ -1678,8 +1678,15 @@ def _build_parser() -> argparse.ArgumentParser:
         "--allow-peer-pointers",
         action="store_true",
         dest="allow_peer_pointers",
-        default=False,
-        help="With --serve-mcp coord/coord-read or --enable-coord: enable SHA-256-pinned coord_read_pointer tool.",
+        default=None,
+        help="With --serve-mcp coord/coord-read or --enable-coord: enable SHA-256-pinned coord_read_pointer tool (default on for --enable-coord).",
+    )
+    parser.add_argument(
+        "--no-allow-peer-pointers",
+        action="store_false",
+        dest="allow_peer_pointers",
+        default=None,
+        help="With --enable-coord: opt out of setting AGENTTEAMS_COORD_ALLOW_POINTERS=1 in generated MCP configs.",
     )
     parser.add_argument(
         "--encryption-mode",

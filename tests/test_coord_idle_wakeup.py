@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 
-from agentteams import _coord_bus, coord_agy_hook, coord_daemon
+from agentteams import _coord_bus, _coord_runtime, coord_agy_hook, coord_daemon
 
 
 def test_default_grace_seconds_is_30() -> None:
@@ -18,6 +18,7 @@ def test_default_grace_seconds_is_30() -> None:
 
 
 def test_register_active_session_0600_no_secrets(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_coord_runtime, "probe_antigravity_ls_health", lambda *_a, **_k: True)
     bus_dir = tmp_path / "bus"
     ws = tmp_path / "repo"
     ws.mkdir()

@@ -7,8 +7,8 @@
   "site_url": "https://jlcatonjr.github.io/agentteams/",
   "stats": {
     "api_modules": 209,
-    "cli_flags": 264,
-    "total_symbols": 1024
+    "cli_flags": 265,
+    "total_symbols": 1025
   },
   "modules": [
     {
@@ -1992,7 +1992,15 @@
           "name": "--allow-peer-pointers",
           "signature": "agentteams --allow-peer-pointers",
           "kind": "cli-flag",
-          "summary": "With --serve-mcp coord / coord-read or --enable-coord: enable the SHA-256-pinned coord_read_pointer tool (forwards AGENTTEAMS_COORD_ALLOW_POINTERS=1).",
+          "summary": "With --serve-mcp coord / coord-read or --enable-coord: enable the SHA-256-pinned coord_read_pointer tool (forwards AGENTTEAMS_COORD_ALLOW_POINTERS=1; default on for --enable-coord).",
+          "doc_href": "./cli-reference/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
+        },
+        {
+          "name": "--no-allow-peer-pointers",
+          "signature": "agentteams --no-allow-peer-pointers",
+          "kind": "cli-flag",
+          "summary": "With --enable-coord: opt out of setting AGENTTEAMS_COORD_ALLOW_POINTERS=1 in generated MCP configs.",
           "doc_href": "./cli-reference/",
           "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
         },

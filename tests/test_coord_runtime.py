@@ -17,6 +17,7 @@ def test_publish_and_read_agy_runtime_from_args_and_mode_0600(
 ) -> None:
     monkeypatch.delenv("ANTIGRAVITY_LS_ADDRESS", raising=False)
     monkeypatch.delenv("ANTIGRAVITY_CSRF_TOKEN", raising=False)
+    monkeypatch.setattr(_coord_runtime, "probe_antigravity_ls_health", lambda *_a, **_k: True)
     bus_dir = tmp_path / "bus"
 
     out = _coord_runtime.publish_agy_runtime(
@@ -47,6 +48,7 @@ def test_publish_agy_runtime_env_fallback_and_empty_noop(
     bus_dir = tmp_path / "bus"
     monkeypatch.delenv("ANTIGRAVITY_LS_ADDRESS", raising=False)
     monkeypatch.delenv("ANTIGRAVITY_CSRF_TOKEN", raising=False)
+    monkeypatch.setattr(_coord_runtime, "probe_antigravity_ls_health", lambda *_a, **_k: True)
 
     assert _coord_runtime.publish_agy_runtime(bus_dir, source="test") is None
     assert not (bus_dir / _coord_runtime.AGY_RUNTIME_FILENAME).exists()
@@ -66,6 +68,7 @@ def test_publish_agy_runtime_csrf_preservation_only_on_same_ls_address(
 ) -> None:
     monkeypatch.delenv("ANTIGRAVITY_LS_ADDRESS", raising=False)
     monkeypatch.delenv("ANTIGRAVITY_CSRF_TOKEN", raising=False)
+    monkeypatch.setattr(_coord_runtime, "probe_antigravity_ls_health", lambda *_a, **_k: True)
     bus_dir = tmp_path / "bus"
 
     _coord_runtime.publish_agy_runtime(
@@ -102,7 +105,8 @@ def test_publish_agy_runtime_csrf_preservation_only_on_same_ls_address(
     assert changed["csrf_token"] == ""
 
 
-def test_read_agy_runtime_staleness_and_validation(tmp_path: Path) -> None:
+def test_read_agy_runtime_staleness_and_validation(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_coord_runtime, "probe_antigravity_ls_health", lambda *_a, **_k: True)
     bus_dir = tmp_path / "bus"
     assert _coord_runtime.read_agy_runtime(bus_dir) is None
 
@@ -151,12 +155,12 @@ def test_symlink_rejection_for_runtime_and_team_projects(tmp_path: Path) -> None
         encoding="utf-8",
     )
     (real_dir / _coord_runtime.AGY_RUNTIME_FILENAME).symlink_to(outside)
-    (real_dir / _coord_runtime.TEAM_PROJECTS_FILENAME).symlink_to(outside)
+    (real_dir.parent / _coord_runtime.TEAM_PROJECTS_FILENAME).symlink_to(outside)
 
     assert _coord_runtime.read_agy_runtime(real_dir, now=1001.0) is None
     assert _coord_runtime.read_team_project(real_dir, team="agentteams") == ""
     with pytest.raises(ValueError, match="refusing symlink"):
-        _coord_runtime.publish_agy_runtime(real_dir, ls_address="127.0.0.1:41112")
+        _coord_runtime.publish_agy_runtime(real_dir, ls_address="127.0.0.1:41112", probe_fn=lambda *_a: True)
     with pytest.raises(ValueError, match="refusing symlink"):
         _coord_runtime.record_team_project(real_dir, team="agentteams", project_id="proj-2")
 
@@ -169,7 +173,7 @@ def test_record_and_read_team_project_multi_team_and_0600(tmp_path: Path) -> Non
     assert _coord_runtime.read_team_project(bus_dir, team="agentteams") == ""
 
     out1 = _coord_runtime.record_team_project(bus_dir, team="agentteams", project_id="proj-a", now=10.0)
-    assert out1 == bus_dir / _coord_runtime.TEAM_PROJECTS_FILENAME
+    assert out1 == bus_dir.parent / _coord_runtime.TEAM_PROJECTS_FILENAME
     if os.name == "posix":
         assert stat.S_IMODE(out1.stat().st_mode) == 0o600
 
@@ -187,6 +191,7 @@ def test_record_and_read_team_project_multi_team_and_0600(tmp_path: Path) -> Non
 def test_resolve_wakeup_endpoint_precedence_and_csrf_binding(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(_coord_runtime, "probe_antigravity_ls_health", lambda *_a, **_k: True)
     bus_dir = tmp_path / "bus"
     _coord_runtime.publish_agy_runtime(
         bus_dir,
@@ -254,6 +259,7 @@ def test_resolve_wakeup_endpoint_precedence_and_csrf_binding(
 def test_register_active_session_publishes_runtime_and_anchors_project(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(_coord_runtime, "probe_antigravity_ls_health", lambda *_a, **_k: True)
     bus_dir = tmp_path / "bus"
     ws = tmp_path / "repo"
     ws.mkdir()
@@ -320,6 +326,7 @@ def test_register_active_session_publishes_runtime_and_anchors_project(
 def test_maybe_refresh_agy_runtime_throttles_and_refreshes_on_expiry_or_port_change(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    monkeypatch.setattr(_coord_runtime, "probe_antigravity_ls_health", lambda *_a, **_k: True)
     bus_dir = tmp_path / "bus"
     monkeypatch.setenv("ANTIGRAVITY_LS_ADDRESS", "127.0.0.1:61001")
     monkeypatch.setenv("ANTIGRAVITY_CSRF_TOKEN", "csrf-1")
@@ -356,6 +363,7 @@ def test_mcp_serve_stdio_refreshes_expired_runtime_on_tool_call(
     import io
     from agentteams.mcp_servers import coord as coord_mcp
 
+    monkeypatch.setattr(_coord_runtime, "probe_antigravity_ls_health", lambda *_a, **_k: True)
     bus_dir = tmp_path / "bus"
     monkeypatch.setenv("ANTIGRAVITY_LS_ADDRESS", "127.0.0.1:62001")
     monkeypatch.setenv("ANTIGRAVITY_CSRF_TOKEN", "csrf-live")
