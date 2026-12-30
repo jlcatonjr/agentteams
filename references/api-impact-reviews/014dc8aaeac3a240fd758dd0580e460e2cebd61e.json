@@ -1,8 +1,0 @@
-{
-  "patch_id": "014dc8aaeac3a240fd758dd0580e460e2cebd61e",
-  "commit": "5b8c969d63190edb96a8a7aa4b9bc09a78d9f95b",
-  "subject": "fix(frameworks): preserve explicit empty tools: [] grants across adapters",
-  "impact": "1 symbols added, 1 symbols removed, 1 symbols changed",
-  "note": "CH-07 carve: moved verify_gate_interpreter to _claude_wiring_check.py and re-exported it in claude.py (all callers in standalone_modes.py and tests unchanged); docs_src/api-reference/capability-map.md updated for canonical_tools_for_copilot_vscode returning [] on explicit tools: [].",
-  "recorded_at": "2026-12-16T22:57:15Z"
-}
