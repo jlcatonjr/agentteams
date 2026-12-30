@@ -151,6 +151,16 @@ def _is_exact_pin(req: str, old: str) -> bool:
     return False
 
 
+def _load_toml(path: Path) -> dict[str, Any] | None:
+    """Read and parse a small ``Cargo.toml`` file, returning None if oversized, unreadable, or invalid TOML."""
+    try:
+        if path.stat().st_size > MAX_TOML_BYTES:
+            return None
+        return tomllib.loads(path.read_text(encoding="utf-8", errors="replace"))
+    except (OSError, tomllib.TOMLDecodeError):
+        return None
+
+
 def exact_pin_problem(lock: Path, name: str, old: str) -> str:
     """Return why ``stage-cargo`` cannot update ``name@old`` when a ``Cargo.toml`` exact-pins it (``=x.y.z``)."""
     src = lock.parent
@@ -166,11 +176,8 @@ def exact_pin_problem(lock: Path, name: str, old: str) -> str:
             count += 1
             if count > MAX_TREE_FILES:
                 return ""
-            try:
-                if p.stat().st_size > MAX_TOML_BYTES:
-                    continue
-                data = tomllib.loads(p.read_text(encoding="utf-8", errors="replace"))
-            except (OSError, tomllib.TOMLDecodeError):
+            data = _load_toml(p)
+            if data is None:
                 continue
             for tbl in _dep_tables(data):
                 for key, spec in tbl.items():

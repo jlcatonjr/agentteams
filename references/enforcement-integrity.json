@@ -253,7 +253,7 @@
     "agentteams/vulnscan/agent_run.py": "5984d4867af71781b9f08de04dcd4fca08fadf252a85ddfc1c8161af16dc353d",
     "agentteams/vulnscan/agent_settings.py": "038a59f268146d1bbe7dd66fa332d354a4e4b3bedfe9c41dceebd9ccbc59fa6f",
     "agentteams/vulnscan/agent_upstreams.py": "d8650a7d359949f1f79c0f34e1e64eb675e7a932c299273a598cb407227373da",
-    "agentteams/vulnscan/cargo_fix.py": "f96337ff09fe543cbc99c2641a5aa6db94f9de53600e95e7ce8183ff5d14a057",
+    "agentteams/vulnscan/cargo_fix.py": "cadd93c4c9666bbd463cd4d6854d7e2144245f43b8ecd355408d1c62f6b0a93b",
     "agentteams/vulnscan/checkout_freshness.py": "d05f057f5edb68226b23243fd78ab88533ec5c305c40c31c1a2e13c53333de71",
     "agentteams/vulnscan/coverage.py": "37cd7d48ad73d7c00efe1f7a506261d49359dd7c008061d99ec68fc2868db55c",
     "agentteams/vulnscan/cvss.py": "46a2bd82170436ed29502bef39f151732102e26f1e3ecd8b3eadc255167d108f",
