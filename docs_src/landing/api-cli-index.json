@@ -7,8 +7,8 @@
   "site_url": "https://jlcatonjr.github.io/agentteams/",
   "stats": {
     "api_modules": 209,
-    "cli_flags": 263,
-    "total_symbols": 1023
+    "cli_flags": 264,
+    "total_symbols": 1024
   },
   "modules": [
     {
@@ -297,6 +297,14 @@
           "signature": "agentteams --ide",
           "kind": "cli-flag",
           "summary": "Emit inert IDE-specific overlay examples under the project root (ide_overlays / ide_android_studio). Supports android-studio, positron, codex, claude, goose, and grok, writing inert .agentteams.example files under .<ide>/ without modifying live IDE profiles or",
+          "doc_href": "./cli-reference/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
+        },
+        {
+          "name": "--check-shell-rc",
+          "signature": "agentteams --check-shell-rc",
+          "kind": "cli-flag",
+          "summary": "With --doctor, runs an opt-in advisory scan of ~/.zshrc and ~/.bashrc (O_NOFOLLOW) for uncommented plaintext API key exports (export (XAI|OPENAI|ANTHROPIC|OPENROUTER|SEMANTIC_SCHOLAR)_API_KEY=...) and recommends storing them via agentteams --key store <provide",
           "doc_href": "./cli-reference/",
           "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
         },

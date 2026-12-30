@@ -540,20 +540,6 @@ With `--doctor`, runs an opt-in advisory scan of `~/.zshrc` and `~/.bashrc` (`O_
 API key exports (`export (XAI|OPENAI|ANTHROPIC|OPENROUTER|SEMANTIC_SCHOLAR)_API_KEY=...`) and recommends storing them
 via `agentteams --key store <provider>`. Never prints secret values and never causes `--doctor` to exit 1.
 
-### `--key`
-
-Manage API keys in the OS keystore (`agentteams --key {store,status,rotate,delete} <provider> [--service <name>]`)
-using macOS `/usr/bin/security` or Linux `secret-tool` under the `agentteams-api-keys` namespace. Refuses inside
-agent sessions (Condition 6) and requires an operator TTY for mutating actions (`store`, `rotate`, `delete`).
-
-### `--run-with-key`
-
-Run a command with a single allowlisted API key injected from the OS keystore into a scrubbed environment
-(`agentteams --run-with-key <provider> [--verify-sha256 <hex>] [--service <name>] -- <cmd...>`). Supports allowlisted
-providers (`xai`, `openrouter`, `openai`, `anthropic`, `semanticscholar`), disables core dumps (`RLIMIT_CORE=0`),
-enforces Condition-6 agent-session refusal, and optionally verifies an exact SHA-256 digest on the target executable
-or script before running.
-
 ### `--doctor`
 
 Report whether the project's providers agree, and write nothing ([`doctor`](api-reference/doctor.md)). Uses `--project`,
