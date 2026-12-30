@@ -2191,6 +2191,18 @@ def _build_parser() -> argparse.ArgumentParser:
     add_local_ci_arguments(parser)
     add_goose_arguments(parser)
     add_package_arguments(parser)
+    parser.add_argument(
+        "--x-discourse",
+        action="store_true",
+        dest="x_discourse",
+        default=False,
+        help=(
+            "Opt in to emitting Layer-1 X-discourse extraction scaffolding "
+            "(references/x-discourse-extraction.reference.md, x-discourse-sweep skill, "
+            "scripts/grok_x_worker.py, bus/wave1-request.json, and requirements-xsearch.txt). "
+            "Off by default so unrelated repositories never receive X-discourse files."
+        ),
+    )
     return parser
 
 # _BRIDGE_USAGE_HINT + _validate_option_combinations were carved into

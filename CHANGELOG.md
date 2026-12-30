@@ -6,7 +6,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Added (Bus Lifecycle Governance, Pointer Hardening, Provenance & Doctor Health)
+## [1.7.15] - 2026-12-29
+
+### Added (Bus Lifecycle Governance, Pointer/Worktree Hardening, Block-List Merge, Build Provenance & Doctor Health)
 
 - **G1 — Non-lossy `is_ack_reply` lifecycle (`agentteams/_coord_lifecycle.py`, `agentteams/_coord_notify.py`, `agentteams/_coord_dispatch.py`, `agentteams/coord.py`, `agentteams/coord_daemon.py`, `agentteams/mcp_servers/coord.py`):**
   - Renamed `is_unsigned_ack_reply_envelope` to `is_non_directive_ack_reply_envelope` (retaining alias).
@@ -25,6 +27,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **G6b — YAML block-list capability parsing & Antigravity bridge guidance (`agentteams/front_matter_merge.py`, `agentteams/frameworks/antigravity.py`):**
   - Added strict YAML block-list (`- item`) parsing to `_parse_capability_list` and fail-closed unparseable capability reporting in `_merge_front_matter` so Antigravity/Goose/Codex `tools:` blocks are checked accurately during `--update --merge`.
   - Qualified Antigravity `bridge_rule` `ask_question` guidance to reflect fresh generation vs `--reconcile-front-matter --reconcile-apply` adoption.
+
+## [1.7.14] - 2026-12-29
+
+### Added (Phase 2 Opt-In Layer-1 X-Discourse Feature Switch)
+
+- **Opt-in Layer-1 X-discourse scaffolding (`agentteams/_x_discourse.py`, `agentteams/output_plan.py`, `agentteams/analyze.py`, `agentteams/cli/parser.py`, `agentteams/feature_catalog.py`):**
+  - Added `--x-discourse` CLI flag and `brief.json` `x_discourse` opt-in switch (default `false` so unrelated repositories never receive X-discourse files unless opted in).
+  - Safely emits `references/x-discourse-extraction.reference.md`, the `x-discourse-sweep` skill, static integrity-pinned `scripts/grok_x_worker.py`, `bus/wave1-request.json`, and `requirements-xsearch.txt` without overwriting existing user-edited wave requests or config.
+  - Updated `project-description.schema.json`, `agentteams.1`, `docs_src/cli-reference.md`, `docs_src/api-reference/output-plan.md`, `docs_src/landing/api-cli-index.json`, and expanded `tests/test_x_discourse_templates.py`.
 
 ## [1.7.13] - 2026-12-29
 

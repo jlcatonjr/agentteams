@@ -169,3 +169,11 @@ def finish_dry_run(result: emit.EmitResult, manifest: dict, args: Any, *, merge_
     attach_dry_run_plan(merge_plan, result, routing_loss=routing_loss() if callable(routing_loss) else routing_loss)
     emit.print_dry_run_report(result, manifest, fmt="json" if args.json else "text",
                               stream=json_stdout() if args.json else None)
+    if manifest.get("x_discourse"):
+        from agentteams import _x_discourse
+
+        proj_root = Path(manifest.get("existing_project_path") or getattr(args, "project", None) or getattr(args, "output", None) or ".").resolve()
+        out_hint = Path(manifest["_cli_output"]) if manifest.get("_cli_output") else None
+        _x_discourse.emit_project_artifacts(
+            manifest, proj_root, output_dir=out_hint, dry_run=True, overwrite=bool(getattr(args, "overwrite", False))
+        )
