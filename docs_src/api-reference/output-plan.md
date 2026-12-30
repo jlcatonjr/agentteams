@@ -14,9 +14,9 @@ imports this module at load time, so a module-level import back would be a cycle
 
 ## API
 
-### `_plan_output_files(archetypes, tool_agents, reference_tools, components, framework)`
+### `_plan_output_files(archetypes, tool_agents, reference_tools, components, framework, *, x_discourse=False)`
 
-Plan the list of files the [emit](emit.md) phase will generate.
+Plan the list of files the [emit](emit.md) phase will generate. When `x_discourse=True` (opt-in via `--x-discourse` or `brief.json` `x_discourse`), also plans the Layer-1 X-discourse reference, skill, static worker, wave-request template, and isolated requirements artifacts.
 
 **Args:**
 

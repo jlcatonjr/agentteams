@@ -366,6 +366,8 @@ def twin_sources(manifest: dict[str, Any], adapter: Any, output_dir: Path | None
     acks = fence_twin_acks.load(output_dir)
     sources: dict[str, Any] = {}
     for spec in manifest.get("output_files", []):
+        if spec.get("type") == "project-root-artifact":
+            continue
         template = spec.get("template", "")
         if not template:
             continue

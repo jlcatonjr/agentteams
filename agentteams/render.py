@@ -75,7 +75,7 @@ def render_all(
 
         if file_type == "setup-required":
             content = _render_setup_required(manifest)
-        elif not template_path:
+        elif file_type == "project-root-artifact" or not template_path:
             continue
         else:
             full_template_path = templates_dir / template_path

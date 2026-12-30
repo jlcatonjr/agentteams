@@ -17,23 +17,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Scan-mirror coverage diagnostics & enrollment (`agentteams/vulnscan/scan_mirror.py`, `agentteams/vulnscan/__main__.py`):**
   - Distinguished missing mirror directories in `scan_mirror.label()` and added `diagnose()`, `resolve_default_ref()` (supporting `origin/HEAD`, `origin/main`, and `origin/master`), `sync_one()`, `sync_all()`, and the `python -m agentteams.vulnscan mirror status|sync [--enroll-missing]` CLI.
 
-### Added & Fixed (vulnscan Ubuntu 26.04 Codename & SSH-255 Host Retries — #585)
+## [1.7.16] - 2026-12-29
 
-- **Ubuntu 26.04 codename (`agentteams/vulnscan/runtimes.py`, `#585` A3):** Added `"resolute": "26.04"` to `OS_CODENAMES["ubuntu"]` so OS and container release checks resolve Ubuntu 26.04 by codename.
-- **Reachability-gated SSH-255 host audit retries (`agentteams/vulnscan/infra_retry.py`, `agentteams/vulnscan/daily.py`, `agentteams/vulnscan/__main__.py`, `#585` A4):** Recorded SSH exit 255 hosts in `summary.json` (`retryable_hosts`), added `daily --retry-hosts` with `ssh -G` + TCP reachability gating (preserving retry budget when off-network), bounded per-host daily retry counts (`host-retry.json`), summary archive/merge, and end-of-day unaudited host listings.
+### Added & Fixed (Open Issues Triage & Security Maintenance — #808, #698, #697, #563, #585, #50, #571)
 
-### Fixed & Added (Open Issues Triage — #698, #697, #563)
+- **Preserve explicit empty `tools: []` grants across framework renders (`#808`, PR #886):**
+  - **Claude (`agentteams/frameworks/claude.py`):** `_map_allowed_tools` now keeps an explicit empty `tools: []` list as `tools: []` without warning (and `ClaudeAdapter.render_agent_file` avoids emitting `[]` when appending MCP/WASM grants), keeps the `Read, Grep, Glob` fallback only when front matter or an inline `tools: [...]` list is missing, and fails closed (`ValueError`) when a non-empty list maps to no Claude tool.
+  - **Grok, Antigravity, and Codex (`agentteams/frameworks/grok.py`, `agentteams/capability_map.py`, `agentteams/frameworks/antigravity.py`, `agentteams/frameworks/codex.py`):** `GrokAdapter` refuses explicit `tools: []` fail-closed rather than widening via Claude's fallback; `AntigravityAdapter` and `canonical_tools_for_copilot_vscode` / `canonical_to_antigravity_tools` / `canonical_tools_for_antigravity` / `antigravity_declared_tools` emit and round-trip `tools: []` (with `commandExecutionPolicy: off`) instead of widening to `read_file`; and `CodexAdapter` emits `Declared tools: none.` with `sandbox_mode = "read-only"` and `raw: {"codex": "[]"}` rather than treating `tools: []` as undeclared.
+- **Pre-commit interpreter resolution (`agentteams/_hook_python.py`, `#698`, PR #887):** When `checkout` / `agentteams.hookImportPath` is empty, the non-locked candidate loop now checks `import sys, agentteams` on Python 3.11+ so candidates lacking `agentteams` are skipped, and `_at_why` reports that `agentteams` could not be imported while omitting `"the recorded interpreter"` when none was recorded.
+- **Canonical relative `source_dir` (`agentteams/interop_helpers.py`, `agentteams/interop.py`, `agentteams/canonical.py`, `#697`, PR #887):** Added `project_rel_source_dir()` so `export_to_cai()` and `materialize_canonical()` store project-relative `source_dir` (never leaking local machine home paths into hubs, `<render>/canonical/team.cai.json`, or packaged team zips), while `run_interop()` passes the resolved `source_dir` `Path` to WASM projection-notice checks.
+- **One-step operator gate wiring (`agentteams/frameworks/_claude_wiring_check.py`, `agentteams/cli/parser.py`, `agentteams/cli/app.py`, `#563`, PR #887):** Added operator-only `agentteams --enable-gate` (refused inside agent sessions with exit `2`) to idempotently merge only the `hooks.PreToolUse` constitutional-gate entry from `.claude/settings.hooks.example.json` into `.claude/settings.json` and write `.claude/hooks/agentteams-python` with its `agentteams-managed` `.gitignore` rule.
+- **vulnscan Ubuntu 26.04 codename & SSH-255 host retries (`agentteams/vulnscan/runtimes.py`, `agentteams/vulnscan/infra_retry.py`, `agentteams/vulnscan/daily.py`, `agentteams/vulnscan/__main__.py`, `#585`, PR #889):** Added `"resolute": "26.04"` to `OS_CODENAMES["ubuntu"]` (A3), recorded SSH exit 255 hosts in `summary.json` (`retryable_hosts`), and added `daily --retry-hosts` with `ssh -G` + TCP reachability gating, bounded per-host daily retry counts (`host-retry.json`), summary archive/merge, and end-of-day unaudited host listings (A4).
+- **Red-team probe baseline (`references/redteam-probe-baseline.json`, `#50`, PR #890):** Accepted verified `[F-5]` evidence-drift baseline for probes `C0`, `C1`, `D1`, `E1`, and `E4` (`0` measured exploits, `362/362` integrity modules matching).
+- **`wasmtime` runtime pin update (`agentteams/data/wasm_runtime_pins.json`, `#571`, PR #891):** Re-pinned `wasmtime` from `36.0.20` to `36.0.24` (S-10 cooldown cleared `2026-12-18`; fixes `GHSA-fc7q-w4mv-833p`, `GHSA-gwgc-gc57-mv5f`, `GHSA-w2v8-7333-jx5p`, `GHSA-5465-gf7f-ghgp`) with refreshed `references/enforcement-integrity.json`.
 
-- **Pre-commit interpreter resolution (`agentteams/_hook_python.py`, `#698`):** When `checkout` / `agentteams.hookImportPath` is empty, the non-locked candidate loop now checks `import sys, agentteams` on Python 3.11+ so candidates lacking `agentteams` are skipped, and `_at_why` reports that `agentteams` could not be imported while omitting `"the recorded interpreter"` when none was recorded.
-- **Canonical relative `source_dir` (`agentteams/interop_helpers.py`, `agentteams/interop.py`, `agentteams/canonical.py`, `#697`):** Added `project_rel_source_dir()` so `export_to_cai()` and `materialize_canonical()` store project-relative `source_dir` (never leaking local machine home paths into hubs, `<render>/canonical/team.cai.json`, or packaged team zips), while `run_interop()` passes the resolved `source_dir` `Path` to WASM projection-notice checks.
-- **One-step operator gate wiring (`agentteams/frameworks/_claude_wiring_check.py`, `agentteams/cli/parser.py`, `agentteams/cli/app.py`, `#563`):** Added operator-only `agentteams --enable-gate` (refused inside agent sessions with exit `2`) to idempotently merge only the `hooks.PreToolUse` constitutional-gate entry from `.claude/settings.hooks.example.json` into `.claude/settings.json` and write `.claude/hooks/agentteams-python` with its `agentteams-managed` `.gitignore` rule.
+## [1.7.15] - 2026-12-29
 
-### Fixed (preserve explicit empty `tools: []` grants across framework renders — #808)
-
-- **Claude (`agentteams/frameworks/claude.py`):** `_map_allowed_tools` now keeps an explicit empty `tools: []` list as `tools: []` without warning (and `ClaudeAdapter.render_agent_file` avoids emitting `[]` when appending MCP/WASM grants), keeps the `Read, Grep, Glob` fallback only when front matter or an inline `tools: [...]` list is missing, and fails closed (`ValueError`) when a non-empty list maps to no Claude tool.
-- **Grok, Antigravity, and Codex (`agentteams/frameworks/grok.py`, `agentteams/capability_map.py`, `agentteams/frameworks/antigravity.py`, `agentteams/frameworks/codex.py`):** `GrokAdapter` refuses explicit `tools: []` fail-closed rather than widening via Claude's fallback; `AntigravityAdapter` and `canonical_tools_for_copilot_vscode` / `canonical_to_antigravity_tools` / `canonical_tools_for_antigravity` / `antigravity_declared_tools` emit and round-trip `tools: []` (with `commandExecutionPolicy: off`) instead of widening to `read_file`; and `CodexAdapter` emits `Declared tools: none.` with `sandbox_mode = "read-only"` and `raw: {"codex": "[]"}` rather than treating `tools: []` as undeclared.
-
-### Added (Bus Lifecycle Governance, Pointer Hardening, Provenance & Doctor Health)
+### Added (Bus Lifecycle Governance, Pointer/Worktree Hardening, Block-List Merge, Build Provenance & Doctor Health)
 
 - **G1 — Non-lossy `is_ack_reply` lifecycle (`agentteams/_coord_lifecycle.py`, `agentteams/_coord_notify.py`, `agentteams/_coord_dispatch.py`, `agentteams/coord.py`, `agentteams/coord_daemon.py`, `agentteams/mcp_servers/coord.py`):**
   - Renamed `is_unsigned_ack_reply_envelope` to `is_non_directive_ack_reply_envelope` (retaining alias).
@@ -52,6 +52,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **G6b — YAML block-list capability parsing & Antigravity bridge guidance (`agentteams/front_matter_merge.py`, `agentteams/frameworks/antigravity.py`):**
   - Added strict YAML block-list (`- item`) parsing to `_parse_capability_list` and fail-closed unparseable capability reporting in `_merge_front_matter` so Antigravity/Goose/Codex `tools:` blocks are checked accurately during `--update --merge`.
   - Qualified Antigravity `bridge_rule` `ask_question` guidance to reflect fresh generation vs `--reconcile-front-matter --reconcile-apply` adoption.
+
+## [1.7.14] - 2026-12-29
+
+### Added (Phase 2 Opt-In Layer-1 X-Discourse Feature Switch)
+
+- **Opt-in Layer-1 X-discourse scaffolding (`agentteams/_x_discourse.py`, `agentteams/output_plan.py`, `agentteams/analyze.py`, `agentteams/cli/parser.py`, `agentteams/feature_catalog.py`):**
+  - Added `--x-discourse` CLI flag and `brief.json` `x_discourse` opt-in switch (default `false` so unrelated repositories never receive X-discourse files unless opted in).
+  - Safely emits `references/x-discourse-extraction.reference.md`, the `x-discourse-sweep` skill, static integrity-pinned `scripts/grok_x_worker.py`, `bus/wave1-request.json`, and `requirements-xsearch.txt` without overwriting existing user-edited wave requests or config.
+  - Updated `project-description.schema.json`, `agentteams.1`, `docs_src/cli-reference.md`, `docs_src/api-reference/output-plan.md`, `docs_src/landing/api-cli-index.json`, and expanded `tests/test_x_discourse_templates.py`.
 
 ## [1.7.13] - 2026-12-29
 
@@ -86,7 +95,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **C1 — VS Code native `.vscode/mcp.json` provisioning & Gate-4 confinement (`agentteams/cli/enable_coord.py`, `agentteams/_coord_receiver.py`):**
   - Extended `enable_coord_fleet` to merge a team-pinned `agentteams-coord-<team_id>` entry into `.vscode/mcp.json` using VS Code's native `"servers"` + `"type": "stdio"` schema, portable `"command": "agentteams"`, `--project "${workspaceFolder}"`, and `AGENTTEAMS_COORD_ALLOW_POINTERS=1` (preserving unrelated servers, never emitting `--multi-team`, passing `python -m agentteams.scan`).
   - Extended Gate-4 (`audit_runtime_confinement`) to audit `.vscode/mcp.json` for single-team pinning and absence of `--multi-team`.
->>>>>>> origin/dev
 
 ## [1.7.12] - 2026-12-28
 

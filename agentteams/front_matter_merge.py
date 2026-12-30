@@ -243,7 +243,7 @@ def _parse_capability_list(raw: str, *, key: str | None = None) -> frozenset[str
     if key is not None and key in _SCALAR_CAPABILITY_KEYS:
         return None
 
-    if "\n" in raw or raw.lstrip(" \t").startswith("-"):
+    if raw.startswith("\n"):
         lines = [line for line in raw.splitlines() if line.strip()]
         if not lines:
             return None

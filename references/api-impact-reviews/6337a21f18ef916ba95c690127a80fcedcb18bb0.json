@@ -1,0 +1,8 @@
+{
+  "patch_id": "6337a21f18ef916ba95c690127a80fcedcb18bb0",
+  "commit": "5e466158d27dacca82bcbc1d74ebaa47d338ff6c",
+  "subject": "feat(x-discourse): add opt-in Layer-1 feature switch and safe emission (Phase 2)",
+  "impact": "1 modules added, 6 symbols added, 1 cli added, 1 schemas changed",
+  "note": "Reviewed Phase 2 opt-in x_discourse switch: _x_discourse.py is internal (_-prefixed, zero new base deps), project-description.schema.json adds optional x_discourse (default false, backwards-compatible), --x-discourse CLI flag defaults false and updates agentteams.1; zero breaking API changes.",
+  "recorded_at": "2026-12-29T19:26:07Z"
+}
