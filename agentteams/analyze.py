@@ -434,8 +434,14 @@ def build_manifest(description: dict[str, Any], *, framework: str = "copilot-vsc
                 if dep not in archetypes:
                     archetypes.append(dep)
 
-    # Components
+    # Components & declared existing-agent workstream experts (#392 Item 17)
+    from agentteams import _text_governance as _tg
     components = _normalize_components(description.get("components", []))
+    declared_workstream_experts = _tg.normalize_declared_workstream_experts(
+        description.get("workstream_experts"), {c["slug"] for c in components} | {f"{c['slug']}-expert" for c in components}
+    )
+    voice_governance = _tg.normalize_voice_governance(description.get("voice_governance"))
+    style_reference_path = style_reference_path or voice_governance.get("profile_ref")
 
     # Authority hierarchy
     authority_hierarchy = build_authority_hierarchy(description)
@@ -488,7 +494,7 @@ def build_manifest(description: dict[str, Any], *, framework: str = "copilot-vsc
         workstream_source_map=_format_workstream_source_map(components),
         style_rules_summary=_format_style_rules(description.get("style_rules", [])),
         domain_agent_list=_format_domain_agent_list(ALWAYS_INCLUDED_DOMAIN_AGENTS + list(archetypes)),
-        workstream_expert_list=_format_workstream_expert_list(components),
+        workstream_expert_list=_tg.format_workstream_expert_list(components, declared_workstream_experts),
         diagram_tools=diagram_tools,
         diagram_extension=diagram_extension,
         component_slug="<component-slug>",
@@ -542,9 +548,8 @@ def build_manifest(description: dict[str, Any], *, framework: str = "copilot-vsc
     if "post-production-auditor" in archetypes:
         auto_resolved.update(_post_production_placeholders(description, authority_hierarchy))
 
-    # Adopted-agent routing rows: empty until adopt_orphan_agents fills them, so a team
-    # with no adopted agents renders its orchestrator routing table byte-identically.
     auto_resolved["ADOPTED_AGENT_ROUTING_ROWS"] = ""
+    auto_resolved.update(_tg.text_governance_placeholders(description, voice_governance))
     # WASM plan P14: wasm_policy.populate_placeholders fills these once the switch is resolved ("" while off).
     auto_resolved[SECURITY_ROWS_PLACEHOLDER] = auto_resolved[ROUTING_ROWS_PLACEHOLDER] = ""
     auto_resolved.update(_branch_model.default_placeholders())  # filled by branch_model at render time
@@ -749,6 +754,9 @@ def build_manifest(description: dict[str, Any], *, framework: str = "copilot-vsc
     style_rules = description.get("style_rules")
     if isinstance(style_rules, list) and style_rules:
         manifest["style_rules"] = list(style_rules)
+    _tg.attach_text_governance_manifest(
+        manifest, description, archetypes, vg=voice_governance, style_reference_path=style_reference_path,
+        description_text=_description_text(description), triggers=_ARCHETYPE_TRIGGERS, contains_keyword=_contains_keyword)
     return manifest
 
 

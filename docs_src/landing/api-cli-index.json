@@ -6,9 +6,9 @@
   "repo_url": "https://github.com/jlcatonjr/agentteams",
   "site_url": "https://jlcatonjr.github.io/agentteams/",
   "stats": {
-    "api_modules": 210,
+    "api_modules": 211,
     "cli_flags": 266,
-    "total_symbols": 1027
+    "total_symbols": 1028
   },
   "modules": [
     {
@@ -4286,6 +4286,25 @@
           "kind": "module",
           "summary": "Generalized OS keystore (macOS /usr/bin/security & Linux secret-tool) with Condition-6 refusal, TTY-only writes, and scrubbed --run-with-key execution",
           "doc_href": "./api-reference/keystore/",
+          "source_url": ""
+        }
+      ]
+    },
+    {
+      "module": "agentteams.prose_metrics",
+      "slug": "prose-metrics",
+      "group": "Audit & security support",
+      "role": "Bounded-pattern Markdown/HTML prose metrics CLI (python -m agentteams.prose_metrics --glob ... --json)",
+      "doc_href": "./api-reference/prose-metrics/",
+      "source_path": "",
+      "source_url": "",
+      "symbols": [
+        {
+          "name": "prose_metrics",
+          "signature": "agentteams.prose_metrics",
+          "kind": "module",
+          "summary": "Bounded-pattern Markdown/HTML prose metrics CLI (python -m agentteams.prose_metrics --glob ... --json)",
+          "doc_href": "./api-reference/prose-metrics/",
           "source_url": ""
         }
       ]

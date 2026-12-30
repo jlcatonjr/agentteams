@@ -95,6 +95,119 @@
       "type": ["string", "null"],
       "description": "Path to the style guide, voice samples, or editorial conventions file. Used as {STYLE_REFERENCE_PATH}."
     },
+    "voice_governance": {
+      "type": "object",
+      "description": "Structured voice-governance contract for writing projects (#392 Item 2): profile, calibration sources, deviation catalog, priority order, and mechanical checks.",
+      "additionalProperties": false,
+      "properties": {
+        "profile_ref": {
+          "type": ["string", "null"],
+          "description": "Path to the project voice profile document."
+        },
+        "calibration_sources": {
+          "type": "array",
+          "description": "Calibrated reference passages/sources for V-series voice fidelity audits.",
+          "items": {
+            "type": "object",
+            "required": ["path"],
+            "additionalProperties": false,
+            "properties": {
+              "path": { "type": "string", "minLength": 1 },
+              "features": {
+                "oneOf": [
+                  { "type": "string" },
+                  { "type": "array", "items": { "type": "string" } }
+                ]
+              }
+            }
+          }
+        },
+        "deviation_catalog_ref": {
+          "type": ["string", "null"],
+          "description": "Path to the project E/A/V deviation catalog document."
+        },
+        "deviation_catalog": {
+          "type": "array",
+          "description": "Inline project E/A/V deviation catalog entries overriding the default A-series.",
+          "items": {
+            "type": "object",
+            "required": ["code", "pattern"],
+            "additionalProperties": false,
+            "properties": {
+              "code": { "type": "string", "minLength": 1 },
+              "series": { "type": "string", "enum": ["E", "A", "V"] },
+              "pattern": { "type": "string", "minLength": 1 },
+              "severity": { "type": "string", "enum": ["CRITICAL", "HIGH", "MEDIUM", "LOW"] },
+              "anchor": { "type": "string" }
+            }
+          }
+        },
+        "priority_order": {
+          "type": "array",
+          "description": "Audit series precedence order (default ['E', 'A', 'V']).",
+          "items": { "type": "string" }
+        },
+        "mechanical_checks": {
+          "type": "array",
+          "description": "Mechanical prose-metric checks (strings or structured pattern/threshold objects).",
+          "items": {
+            "oneOf": [
+              { "type": "string" },
+              {
+                "type": "object",
+                "required": ["name", "pattern"],
+                "additionalProperties": false,
+                "properties": {
+                  "name": { "type": "string", "minLength": 1 },
+                  "pattern": { "type": "string", "minLength": 1 },
+                  "threshold": { "type": "number", "minimum": 0 },
+                  "unit": { "type": "string", "enum": ["total", "per_paragraph", "per_1k_words"] },
+                  "severity": { "type": "string", "enum": ["CRITICAL", "HIGH", "MEDIUM", "LOW"] }
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    "quality_auditor_taxonomy_ref": {
+      "type": ["string", "null"],
+      "description": "Optional reference file extending quality-auditor's defect_taxonomy with project-specific critic codes (#392 Item 10)."
+    },
+    "source_repositories": {
+      "type": "array",
+      "description": "Read-only or reference source repositories parsed from Markdown Source Repositories tables (#392 Item 11b).",
+      "items": {
+        "type": "object",
+        "required": ["path"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string" },
+          "path": { "type": "string", "minLength": 1 },
+          "role": { "type": "string" },
+          "notes": { "type": "string" }
+        }
+      }
+    },
+    "workstream_experts": {
+      "type": "array",
+      "description": "Existing project agent slugs declared as workstream experts in the instruction-file roster without generating duplicate component expert files (#392 Item 17).",
+      "items": {
+        "oneOf": [
+          { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$" },
+          {
+            "type": "object",
+            "required": ["slug"],
+            "additionalProperties": false,
+            "properties": {
+              "slug": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]*$" },
+              "name": { "type": "string" },
+              "description": { "type": "string" }
+            }
+          }
+        ]
+      }
+    },
     "reference_db_path": {
       "type": ["string", "null"],
       "description": "Path to the bibliography or reference database (BibTeX, CSV, JSON, Markdown). Used as {REFERENCE_DB_PATH}."
