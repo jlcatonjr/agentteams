@@ -1,0 +1,8 @@
+{
+  "patch_id": "d399aecb757e0f61cd8939fb0bbc0a4837e71d30",
+  "commit": "d6ade434f2a6751a62b09304f089a44584ad6a2d",
+  "subject": "feat(keystore): generalize OS keystore, --key/--run-with-key CLI, and opt-in shell-rc advisory (Phase 4B.1)",
+  "impact": "2 modules added, 17 symbols added, 1 symbols changed, 7 cli added",
+  "note": "Reviewed Phase 4B.1 keystore pairing: agentteams/keystore.py and agentteams/cli/keystore_commands.py are additive stdlib-only modules (collab_watch/keystore.py preserved unchanged); run_doctor adds optional keyword-only check_shell_rc=False (backwards-compatible); audit_shell_rc_files and --check-shell-rc are strictly opt-in advisories; zero breaking API changes.",
+  "recorded_at": "2026-12-30T00:05:49Z"
+}
