@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.14] - 2026-12-29
+
 ### Added (Phase 2 Opt-In Layer-1 X-Discourse Feature Switch)
 
 - **Opt-in Layer-1 X-discourse scaffolding (`agentteams/_x_discourse.py`, `agentteams/output_plan.py`, `agentteams/analyze.py`, `agentteams/cli/parser.py`, `agentteams/feature_catalog.py`):**
