@@ -240,10 +240,13 @@ def _build_front_matter(
         "---",
         f"name: {agent_slug}",
         f'description: "{escaped}"',
-        "tools:",
     ]
-    for tool in validated:
-        lines.append(f"  - {tool}")
+    if validated:
+        lines.append("tools:")
+        for tool in validated:
+            lines.append(f"  - {tool}")
+    else:
+        lines.append("tools: []")
     if agent_slug == "orchestrator":
         lines.append("mainAgent: true")
     else:

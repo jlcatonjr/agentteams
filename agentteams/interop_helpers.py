@@ -628,6 +628,40 @@ def rel_source_dir(path: Path, root: Path) -> str:
     return str(resolved.relative_to(r_root)) if resolved.is_relative_to(r_root) else str(path)
 
 
+def project_rel_source_dir(
+    source_dir: Path,
+    framework: str | None = None,
+    project_root: Path | None = None,
+) -> str:
+    """Return *source_dir* as a project-relative path (never leaking local home paths; #697).
+
+    Resolves relative to *project_root* when inside it, otherwise matches the registered
+    framework's agents directory suffix (via :func:`agentteams.frameworks.registry.agents_dir_for`),
+    otherwise walks up to two parents for ``.git`` / ``.agentteams``, and finally falls back to
+    the directory basename when *source_dir* is still absolute.
+    """
+    src = Path(source_dir)
+    if not src.is_absolute():
+        return src.as_posix()
+    resolved = src.resolve()
+    if project_root is not None:
+        r_root = Path(project_root).resolve()
+        if resolved.is_relative_to(r_root):
+            rel = resolved.relative_to(r_root).as_posix()
+            return rel if rel != "." else src.name
+    if framework:
+        from agentteams.frameworks.registry import FRAMEWORKS, agents_dir_for
+
+        if framework in FRAMEWORKS:
+            suffix = agents_dir_for(framework, Path(".")).parts
+            if suffix and resolved.parts[-len(suffix):] == suffix:
+                return Path(*suffix).as_posix()
+    for parent in (resolved.parent, resolved.parent.parent):
+        if (parent / ".git").exists() or (parent / ".agentteams").exists():
+            return resolved.relative_to(parent).as_posix()
+    return resolved.name or "."
+
+
 def read_brief_agent_runtime(root: Path) -> dict[str, Any]:
     """Return the normalized manifest ``agent_runtime`` record from the brief, or ``{}`` when absent."""
     from agentteams import agent_runtime as _ar

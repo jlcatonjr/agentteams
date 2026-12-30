@@ -1,14 +1,14 @@
 {
   "name": "agentteams",
-  "version": "1.7.15",
+  "version": "1.7.16",
   "description": "Generate a complete, coordinated AI agent team for any project from a single description file.",
   "license": "MIT",
   "repo_url": "https://github.com/jlcatonjr/agentteams",
   "site_url": "https://jlcatonjr.github.io/agentteams/",
   "stats": {
     "api_modules": 209,
-    "cli_flags": 264,
-    "total_symbols": 1024
+    "cli_flags": 265,
+    "total_symbols": 1025
   },
   "modules": [
     {
@@ -545,6 +545,14 @@
           "signature": "agentteams --check-wiring",
           "kind": "cli-flag",
           "summary": "P1-3 verification that an emitted workspace-confinement sandbox block was actually merged into the live .claude/settings.json — the emitted block is inert until the operator merges it, and nothing else confirms the boundary took effect. Read-only and output-on",
+          "doc_href": "./cli-reference/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
+        },
+        {
+          "name": "--enable-gate",
+          "signature": "agentteams --enable-gate",
+          "kind": "cli-flag",
+          "summary": "Operator-only (#563; refused with exit 2 inside an agent session): one-step activation of the emitted Claude constitutional gate under --project (default .). Merges only the hooks.PreToolUse entry from .claude/settings.hooks.example.json into .claude/settings.",
           "doc_href": "./cli-reference/",
           "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
         },
@@ -9192,7 +9200,7 @@
           "name": "canonical_tools_for_copilot_vscode",
           "signature": "canonical_tools_for_copilot_vscode(content)",
           "kind": "function",
-          "summary": "Extracts the canonical tool scopes declared in a copilot-vscode agent file's YAML front matter (tools: list). Returns the tokens in canonical order, or None when no front matter is present, no tools: key is present, or tools: uses YAML block-list style (e.g. t",
+          "summary": "Extracts the canonical tool scopes declared in a copilot-vscode agent file's YAML front matter (tools: list). Returns the tokens in canonical order ([] when an explicit empty tools: [] list is declared), or None when no front matter is present, no tools: key i",
           "doc_href": "./api-reference/capability-map/",
           "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/capability_map.py"
         },

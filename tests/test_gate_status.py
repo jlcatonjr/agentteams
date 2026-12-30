@@ -135,6 +135,59 @@ def test_update_notes_gate_not_active_once(team: Path, capsys) -> None:
     assert "constitutional gate" not in capsys.readouterr().err
 
 
+def test_enable_gate_merges_only_hook_entry_and_writes_pin(team: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """#563 Part B: --enable-gate merges only PreToolUse gate entry, writes pin+.gitignore, preserves siblings."""
+    for var in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "GOOSE_SESSION_ID", "AGENTTEAMS_AGENT_SESSION"):
+        monkeypatch.delenv(var, raising=False)
+    _live(team, {"sandbox": {"enabled": False}, "permissions": {"deny": ["Read(./.env)"]}})
+
+    res = wc.enable_claude_gate(team)
+    assert res["ok"] is True
+    assert res["settings_changed"] is True
+    assert res["pin_changed"] is True
+    assert res["gate_status"] == "wired in project settings"
+    assert wc.gate_status(team) == ("wired in project settings", [])
+
+    live_data = json.loads((team / ".claude" / "settings.json").read_text(encoding="utf-8"))
+    assert live_data["sandbox"] == {"enabled": False}
+    assert live_data["permissions"] == {"deny": ["Read(./.env)"]}
+    assert live_data["env"] == {"KEY": _SECRET}
+    assert len(live_data["hooks"]["PreToolUse"]) == 1
+    assert (team / ".claude" / "hooks" / "agentteams-python").is_file()
+    assert "/agentteams-python\n" in (team / ".claude" / "hooks" / ".gitignore").read_text(encoding="utf-8")
+
+    # Idempotent repeat run
+    res2 = wc.enable_claude_gate(team)
+    assert res2["settings_changed"] is False
+    assert res2["pin_changed"] is False
+
+
+def test_enable_gate_refused_inside_agent_session(team: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """#563 Part B: --enable-gate is operator-only and refused inside an agent session."""
+    from build_team import main
+
+    monkeypatch.setenv("CLAUDECODE", "1")
+    rc = main(["--enable-gate", "--project", str(team)])
+    assert rc == 2
+    assert not (team / ".claude" / "settings.json").exists()
+    assert not (team / ".claude" / "hooks" / "agentteams-python").exists()
+
+
+def test_enable_gate_refuses_disable_all_hooks_and_symlinks(team: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    for var in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "GOOSE_SESSION_ID", "AGENTTEAMS_AGENT_SESSION"):
+        monkeypatch.delenv(var, raising=False)
+    _live(team, {"disableAllHooks": True})
+    with pytest.raises(ValueError, match="disableAllHooks"):
+        wc.enable_claude_gate(team)
+
+    (team / ".claude" / "settings.json").unlink()
+    target = team / "outside.json"
+    target.write_text("{}", encoding="utf-8")
+    (team / ".claude" / "settings.json").symlink_to(target)
+    with pytest.raises(ValueError, match="symlink"):
+        wc.enable_claude_gate(team)
+
+
 def test_the_note_is_for_claude_teams_only(team: Path, capsys) -> None:
     assert wc.print_gate_inactive_note({"framework": "copilot-vscode"}, team) is False
     assert capsys.readouterr().err == ""

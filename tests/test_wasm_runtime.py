@@ -216,15 +216,15 @@ def test_packaged_pins_carry_the_verified_versions():
     """D9 / §4: the versions and the API digests that were verified against release metadata."""
     doc = wr.load_pins()
     c = doc["components"]
-    assert c["wasmtime"]["version"] == "36.0.20"
+    assert c["wasmtime"]["version"] == "36.0.24"
     assert c["python"]["version"] == "3.15.0"
     assert c["javascript"]["version"] == "0.17.0"
     assert set(c["wasmtime"]["platforms"]) == set(wr.PLATFORMS)
     assert c["wasmtime"]["platforms"]["darwin-arm64"]["sha256"] == \
-        "7228786d479b0e5bddf293d07f53b9aecb1a8f1d55a02821640aa65a522e2631"
-    # Extracted-file hashes filled from a verified download (operator pin update, 2026-11-01; Rule 5).
+        "c6245a6e910623d406a0857480bdedb9580bb152c96a08d6c209c8d150249fe7"
+    # Extracted-file hashes filled from a verified download (operator pin update, 2026-12-30; Rule 5).
     assert c["wasmtime"]["platforms"]["darwin-arm64"]["files"]["wasmtime"]["sha256"] == \
-        "153c72c488f668e485a2b7b1c37ccf6ce7c7f71cb60ee305794bef40506be1a5"
+        "5774009b5eeef5cc6b41322c360f4eec6a999c26c7c53a0b00fe0da8a501f71a"
     assert c["python"]["platforms"]["any"]["tree"] == {
         "count": 592, "root": "lib", "sha256": "5a0aa32e97deb5b46b83e22b4b07e022c3d57c285a51ecc90ba247da6dff0289"}
     assert all(comp["provenance"] == "download-verified" for comp in c.values())

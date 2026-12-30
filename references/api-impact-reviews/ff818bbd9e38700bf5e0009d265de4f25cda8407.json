@@ -1,0 +1,8 @@
+{
+  "patch_id": "ff818bbd9e38700bf5e0009d265de4f25cda8407",
+  "commit": "670a8b921007c338278da84477069f35e2b2666b",
+  "subject": "fix(cli,interop,hooks): resolve #698, #697, and #563 Part B",
+  "impact": "3 symbols added, 1 symbols changed, 1 cli added",
+  "note": "Added project_rel_source_dir in interop_helpers.py, enable_claude_gate/run_enable_gate_cli in _claude_wiring_check.py, and --enable-gate CLI flag documented in docs_src/cli-reference.md and agentteams.1",
+  "recorded_at": "2026-12-30T02:37:39Z"
+}
