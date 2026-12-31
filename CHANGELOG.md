@@ -12,6 +12,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Redirects `governance_team_dir()` for every surface (including `.github/agents`, `.claude/agents`, `.goose/recipes`, and `--verify-toolchain-group`/`--verify-toolchain-pin`) to a governed protected default team dir when signed; unchanged when absent.
   - Enforces all 2026-11-15 invariants fail-closed: target brings no new keys (subset + byte-identical to `.github/agents`), cross-surface rollback high-water (`cross_surface_high_water`), cross-surface aggregate exception cap (`assert_cross_surface_cap`), cross-surface single-consumption replay guard (`assert_not_consumed_elsewhere`), and cross-surface HALT union (C-2).
 
+### Added (Guarded `--prune` for Retired Archetypes — #897)
+
+- **Guarded `--prune` pipeline (`agentteams/_prune_guard.py`, `build_team.py`, `#897`):** Hardened `_prune_removed_files` with generation-marker verification (files lacking an agentteams fence/marker are skipped with a warning and never deleted), hand-edited-region dry-run reporting and line preview outside fences, preserved `prunable()` filtering for adopted/bespoke agents, and fail-closed pre-delete timestamped backups via `backup.backup_output_dir(..., reason="prune")` after `@security` C-5 clearance.
+
 ### Added (Managed-Repository Merge Authorization Phase 2 — #602)
 
 - **Hardened two-job managed-merge workflow (`agentteams/data/agentteams-managed-merge.yml`, `.github/workflows/agentteams-managed-merge.yml`, `#602`):** Shipped the `agentteams managed merge` workflow (`workflow_dispatch`, per-PR concurrency, `permissions: {}` at top level, `merge` job with `contents: write` + `pull-requests: write`, `dispatch` job with `actions: write`, `persist-credentials: false`, hash-pinned wheel install via `python -I`, `env:` integer PR validation, `--match-head-commit` merge, and `head_sha`-verified post-merge CI dispatch).
