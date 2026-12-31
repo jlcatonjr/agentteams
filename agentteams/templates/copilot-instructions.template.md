@@ -126,9 +126,10 @@ constraint-relaxing rule carries:
 - **A trust root.** No decision row may target the file, and editing it by hand only stops it verifying.
 - **HALT ends it.** An unretracted HALT on the `integration-merge` family, or on any `dev-merge:` action, in any
   surface's decisions log ends it at once (C-2), as does removing its key from the verify-key store or the file.
-- **No sunset and no cap slot** (operator ruling, 2026-11-14). Like the first-party toolchain group, and unlike every
-  other relaxing exception, it does not expire and does not count against the aggregate exception cap. These two are
-  the only such authorizations; every other relaxing exception keeps its cap and sunset.
+- **No sunset and no cap slot** (operator ruling, 2026-11-14). Like the first-party toolchain group and the
+  managed-repository merge authorization, and unlike every other relaxing exception, it does not expire and does not
+  count against the aggregate exception cap. These three are the only such authorizations; every other relaxing
+  exception keeps its cap and sunset.
 - **What it lifts, and only when every condition holds.** Only the operator prompt for one pull-request merge into
   the signed integration branch. `--merge-pr` refuses, and the merge goes back to the ordinary prompt, unless: the
   pull request is open, not a draft and not from a fork, in this repository, and based on that branch (never the
@@ -144,6 +145,33 @@ constraint-relaxing rule carries:
 
 agentteams ships and restores this section on every `--update --merge`; a project's own rules stay where they are.
 <!-- AGENTTEAMS:END dev_merge_rule -->
+
+<!-- AGENTTEAMS:BEGIN managed_merge_rule v=1 -->
+## Managed-repository merge authorization (a bounded constraint-relaxing authorization)
+
+In a governed workspace with decision signing enabled, the operator may sign `.agentteams/managed-merge-authorization.json`
+so a named management team may dispatch `.github/workflows/agentteams-managed-merge.yml` (`agentteams --verify-managed-merge`)
+to merge a pull request. This rule stands on its own under Rule 11(d):
+
+- **Operator-signed, traceable, trust root.** Verifies only with the operator's Ed25519 decision key for the signed
+  management identities, workspaces, base branches, required checks, and post-merge workflows; `derives_from` must name
+  an authentic authorizing lineage. No decision row may target the file.
+- **No sunset and no cap slot** (Rule 11(d) third named exemption, operator ruling 2026-11-21). Revocation is by
+  removing the verify key or by an unretracted HALT on `managed-merge-authorization`, `managed-merge:`, or
+  `integration-merge` in either the managed repository's logs or the management repository's decisions log (C-2).
+- **Managed-team PASS only.** Every merge requires a signed `@security` PASS
+  `managed-merge:<owner>/<name>:pr-<N>-<head>-<base>` authored by the managed team itself (never the managing team),
+  with signed `expires_at <= 24h`, single-use via PR closure and expiry; refuses where decision signing is off.
+- **Release-only default-branch exception.** A managed merge into a release-only repository's default branch is allowed
+  only when both the repo (`release_only`) and default branch (`branches`) are signed, and never for tagged heads,
+  `release/*` or `chore/release-*` head branches, or changes to signed release files.
+- **Tier 1 & private repos.** Management Tier 1 actions (issues, PRs, working-branch pushes) coordinate through this
+  repository's orchestrator without a per-action PASS. Where GitHub rulesets cannot require the status check (e.g.,
+  private repos without plan support), the workflow still runs non-required and enforcement rests on the cooperative
+  verifier and the visible check result.
+
+agentteams ships and restores this section on every `--update --merge`; a project's own rules stay where they are.
+<!-- AGENTTEAMS:END managed_merge_rule -->
 
 <!-- AGENTTEAMS:BEGIN session_work_rule v=1 -->
 ## Plans are committed (a tracked plan folder)
@@ -171,7 +199,7 @@ marker there (in the index, or in the tree of HEAD, its upstream or `origin/HEAD
 only once the deletion reaches those refs, and `agentteams --doctor` names the deleting commit. It fails closed: a
 nested repository, a git timeout, or git refusing a repository whose team holds a roster or signed decision rows
 counts as governed. Every "in a governed workspace" rule in this team (the constraint-relaxing rule, the first-party
-toolchain group, the integration-branch merge authorization and `@security`'s Rule S-10 exemptions) means exactly
+toolchain group, the integration-branch merge authorization, the managed-repository merge authorization, and `@security`'s Rule S-10 exemptions) means exactly
 this, and nothing looser.
 <!-- AGENTTEAMS:END governed_workspace_term -->
 
@@ -190,6 +218,7 @@ SECTION MANIFEST — copilot-instructions.template.md
 | toolchain_group_rule  | FENCED        | First-party toolchain group; template-authoritative |
 | github_management_rule| FENCED        | GitHub management by role; template-authoritative |
 | dev_merge_rule        | FENCED        | Integration-branch merge authorization; template-authoritative |
+| managed_merge_rule    | FENCED        | Managed-repository merge authorization (Rule 11(d) third exemption); template-authoritative |
 | session_work_rule     | FENCED        | Plans committed in plans/; template-authoritative |
 | governed_workspace_term| FENCED       | Defines "governed workspace"; template-authoritative |
 | constitutional_core   | FENCED        | Tier 1 principles C-1..C-5; non-overridable |

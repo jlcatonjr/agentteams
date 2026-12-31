@@ -6,6 +6,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (Managed-Repository Merge Authorization Phase 2 — #602)
+
+- **Hardened two-job managed-merge workflow (`agentteams/data/agentteams-managed-merge.yml`, `.github/workflows/agentteams-managed-merge.yml`, `#602`):** Shipped the `agentteams managed merge` workflow (`workflow_dispatch`, per-PR concurrency, `permissions: {}` at top level, `merge` job with `contents: write` + `pull-requests: write`, `dispatch` job with `actions: write`, `persist-credentials: false`, hash-pinned wheel install via `python -I`, `env:` integer PR validation, `--match-head-commit` merge, and `head_sha`-verified post-merge CI dispatch).
+- **Rule 11(d) third named exemption (`agentteams/templates/copilot-instructions.template.md`, `agentteams/fences.py`, `agentteams/budget.py`, `agentteams/agents_md_order.py`, `#602`):** Added template-authoritative `managed_merge_rule` fence documenting `.agentteams/managed-merge-authorization.json` as the constitution's third named Rule 11(d) exemption (no sunset, no cap slot), managed-team-only `@security` PASS (`<= 24h`), cross-repo HALT binding, release-only default-branch exception, Tier 1 orchestrator coordination, and non-required-check behavior on private repos.
+
 ### Added (Component-Model Guest Support in `wasm_exec` — #888 / #569 C1–C9)
 
 - **Component-model grant enforcement (`agentteams/wasm_exec.py`, `agentteams/wasm_mcp.py`, `agentteams/data/agentteams-wasm-mcp.py`, `#888`):** Implemented all nine `@security` conditions (C1–C9, `#569`) while keeping `wasm_exec.py` stdlib-only and preserving baseAgent parity mode:
