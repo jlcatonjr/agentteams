@@ -1,0 +1,8 @@
+{
+  "patch_id": "b3de3d8b5e521872864c8dbcdb30f3d4949bc0d1",
+  "commit": "44e069f666dcc135e88d7cb1f6a04d7659ef940d",
+  "subject": "feat(prune): implement #897 guarded --prune with pre-delete backups, marker checks, and hand-edit preview",
+  "impact": "1 modules added, 6 symbols added",
+  "note": "Reviewed #897 additive private helper agentteams/_prune_guard.py (plan_guarded_prune, execute_guarded_prune, has_generation_marker, detect_hand_edited_regions) wired into build_team._prune_removed_files.",
+  "recorded_at": "2026-12-31T02:46:24Z"
+}
