@@ -6,6 +6,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (Component-Model Guest Support in `wasm_exec` — #888 / #569 C1–C9)
+
+- **Component-model grant enforcement (`agentteams/wasm_exec.py`, `agentteams/wasm_mcp.py`, `agentteams/data/agentteams-wasm-mcp.py`, `#888`):** Implemented all nine `@security` conditions (C1–C9, `#569`) while keeping `wasm_exec.py` stdlib-only and preserving baseAgent parity mode:
+  - C1/C2/C3: `max-table-elements=10000` in `GRANT_SPEC["extensions"]` (re-pinned `GRANT_SPEC_SHA256`), halved 64 KiB page-aligned `max-memory-size` (refusing `< 131072` bytes), and zero mounts/`src_files` for component grants.
+  - C4/C5: Host-built closed-grammar ASCII WAVE `encode_component_invoke` / `decode_component_invoke` (`run([...])`, byte-for-byte round-trip) and exact 12-element tail `--invoke <wave> -- <abs component>` (no `--argv0`).
+  - C6/C7/C8/C9: Fail-closed stdlib binary component parser (`0x0A` import allowlist + `0x04` nested-component empty-import enforcement), mandatory `os_confinement == "nested"` in `materialize()`, optional `component_probe` checks in `probe()`, updated `docs_src/api-reference/wasm-exec.md`, and `INTENTIONAL_DIFFERENCES["component-grant-mode"]`.
+
 ### Fixed (Vulnscan 2026-12-30 Run Remediation: MCP JSON Cap, Exact `Cargo.toml` Pins, Hold Refresh, and Mirror Auth)
 
 - **`mcp.py` `list_findings` truncation & `stage-major` guard (`agentteams/vulnscan/mcp.py`):**
