@@ -151,12 +151,12 @@ agentteams ships and restores this section on every `--update --merge`; a projec
 
 In a governed workspace with decision signing enabled, the operator may sign `.agentteams/managed-merge-authorization.json`
 so a named management team may dispatch `.github/workflows/agentteams-managed-merge.yml` (`agentteams --verify-managed-merge`)
-to merge a pull request. This rule stands on its own under Rule 11(d):
+to merge a pull request. This rule stands on its own under the constraint-relaxing rule:
 
 - **Operator-signed, traceable, trust root.** Verifies only with the operator's Ed25519 decision key for the signed
   management identities, workspaces, base branches, required checks, and post-merge workflows; `derives_from` must name
   an authentic authorizing lineage. No decision row may target the file.
-- **No sunset and no cap slot** (Rule 11(d) third named exemption, operator ruling 2026-11-21). Revocation is by
+- **No sunset and no cap slot** (third named constraint-relaxing exemption, operator ruling 2026-11-21). Revocation is by
   removing the verify key or by an unretracted HALT on `managed-merge-authorization`, `managed-merge:`, or
   `integration-merge` in either the managed repository's logs or the management repository's decisions log (C-2).
 - **Managed-team PASS only.** Every merge requires a signed `@security` PASS
@@ -218,7 +218,7 @@ SECTION MANIFEST — copilot-instructions.template.md
 | toolchain_group_rule  | FENCED        | First-party toolchain group; template-authoritative |
 | github_management_rule| FENCED        | GitHub management by role; template-authoritative |
 | dev_merge_rule        | FENCED        | Integration-branch merge authorization; template-authoritative |
-| managed_merge_rule    | FENCED        | Managed-repository merge authorization (Rule 11(d) third exemption); template-authoritative |
+| managed_merge_rule    | FENCED        | Managed-repository merge authorization (third named exemption); template-authoritative |
 | session_work_rule     | FENCED        | Plans committed in plans/; template-authoritative |
 | governed_workspace_term| FENCED       | Defines "governed workspace"; template-authoritative |
 | constitutional_core   | FENCED        | Tier 1 principles C-1..C-5; non-overridable |

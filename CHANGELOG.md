@@ -6,6 +6,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-31
+
 ### Added (Operator-Signed Governance-Dir Redirect — #493)
 
 - **Operator-signed `.github/agents/governance-dir-redirect.json` (`agentteams/cli/governance_redirect.py`, `agentteams/cli/s10_exempt_gate.py`, `agentteams/integrity.py`, `#493`):** Implemented the 2026-11-15 redesigned governance-dir redirect verified with Ed25519 against `.github/agents`'s verify-key store (never a brief field):
@@ -46,6 +48,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Voice-governance schema, Markdown ingest & `style-guardian` payload (`agentteams/schemas/project-description.schema.json`, `agentteams/ingest.py`, `agentteams/templates/domain/style-guardian.template.md`, `#392` Items 2–5):** Added strict `voice_governance` schema block (`additionalProperties: false`) + `## Voice Governance` Markdown ingest, conditional `calibration_sources` and `project_style_rules` fences in `style-guardian`, numbered E/A/V deviation-catalog contract (`E > A > V` tie-break, default A-series `A-01`..`A-05` replaced by project catalog when supplied), and enriched report format (`Series counts`, `Severity tally`, `[CODE]`, `Calibration source`).
 - **Selector honesty, `source_repositories` ingest & `quality-auditor` taxonomy hook (`agentteams/analyze.py`, `agentteams/emit.py`, `agentteams/emit_report.py`, `agentteams/cli/adopt_step.py`, `agentteams/templates/domain/quality-auditor.template.md`, `#392` Items 8, 10, 11b):** Recorded `archetype_selection_reasons` and `selection_warnings` (`style-guardian selected without a style payload`) in manifest and `--dry-run --json`, parsed `## Source Repositories` tables into `source_repositories`, and added optional `quality_auditor_taxonomy_ref` extension hook (byte-identical when unset).
 - **Generic bounded-pattern prose-metrics CLI (`agentteams/prose_metrics.py`, `#392` Item 6):** Shipped `python -m agentteams.prose_metrics --glob <pattern> [--config <brief-or-json>] [--json]` for Markdown/HTML prose checks with ReDoS nested-quantifier rejection and threshold exit codes.
+
+## [1.7.17] - 2026-12-30
 
 ### Added (Phase 4B.1 — Generalized OS Keystore, `--key` / `--run-with-key` CLI & Opt-In Shell RC Advisory)
 

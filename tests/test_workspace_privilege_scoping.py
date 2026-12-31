@@ -1177,7 +1177,7 @@ def test_prune_never_removes_the_verify_key_store(tmp_path, monkeypatch):
     (out / _STORE_SENTINEL).write_text(VERIFY_KEY_STORE_SENTINEL_TEXT, encoding="utf-8")
     (store / "op1.pub.pem").write_text("operator key\n", encoding="utf-8")
     dropped = {"path": "dropped.agent.md", "template": "x", "type": "agent"}
-    (out / "dropped.agent.md").write_text("gone\n", encoding="utf-8")
+    (out / "dropped.agent.md").write_text("<!-- AGENTTEAMS:BEGIN role_body v=1 -->\ngone\n<!-- AGENTTEAMS:END role_body -->\n", encoding="utf-8")
     old_log = {"output_files_map": [*confined["output_files"], dropped], "template_hashes": {},
                "agent_slug_list": confined.get("agent_slug_list", [])}
     templates = Path(__file__).resolve().parents[1] / "agentteams" / "templates"

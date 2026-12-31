@@ -90,7 +90,7 @@ def normalize_declared_workstream_experts(
             label = str(item.get("name") or item.get("description") or "Existing project workstream expert").strip()
         else:
             continue
-        if not slug or not _SLUG_RE.match(slug):
+        if not slug or not _SLUG_RE.fullmatch(slug):
             continue
         if slug in seen or slug in component_slugs or slug.removesuffix("-expert") in component_slugs:
             continue
