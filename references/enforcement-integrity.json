@@ -46,6 +46,7 @@
     "agentteams/cli/exception_registry.py": "b15631c2f817c8c41fa95fe16f7a56d7fa62e50520e5a3506e5b3a07ad6d5c1b",
     "agentteams/cli/frozen_surfaces.py": "547d10c526e3c5ea844e3cc2a2d9157a4503ebf72316465b2bbf05a5ab314596",
     "agentteams/cli/gates_only.py": "fe8f65c0d933eb4a133f9d136683fb3983c9602b9d0ee3a815aa7d64017f26f5",
+    "agentteams/cli/governance_redirect.py": "68b8ad0b02245498ac7ee24c35f60c661a91115ad331db314b28b601b5b085f1",
     "agentteams/cli/governance_targets.py": "2f9faa9960fa3026bad4ca9023a326f3da23c0f1613cc89e3b6ec9802f5911cc",
     "agentteams/cli/grants.py": "4ea34acbb15d53cfaafe46d738782b98dd6e1d4ae675e0053d63be0ba0f29c1c",
     "agentteams/cli/key_retirement.py": "256e85d36507621df0537cc6891121a56dc08aa44e891af05e66236ed5e923cc",
