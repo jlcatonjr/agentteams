@@ -3,8 +3,8 @@ type: plan
 date: 2026-12-30
 week: 2026-W53
 topic: Implement #897 guarded --prune for retired archetypes with pre-delete backups generation-marker checks and hand-edited-region preview
-state: open
-outcome:
+state: closed
+outcome: "Implemented agentteams/_prune_guard.py wired into build_team._prune_removed_files with generation-marker checks, adopted-agent exclusion, hand-edited-region dry-run preview, and fail-closed pre-delete backups; merged PR #902 into dev (0b6f2a80)."
 supersedes:
 ---
 
