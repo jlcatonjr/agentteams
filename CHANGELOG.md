@@ -6,6 +6,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (Operator-Signed Governance-Dir Redirect — #493)
+
+- **Operator-signed `.github/agents/governance-dir-redirect.json` (`agentteams/cli/governance_redirect.py`, `agentteams/cli/s10_exempt_gate.py`, `agentteams/integrity.py`, `#493`):** Implemented the 2026-11-15 redesigned governance-dir redirect verified with Ed25519 against `.github/agents`'s verify-key store (never a brief field):
+  - Redirects `governance_team_dir()` for every surface (including `.github/agents`, `.claude/agents`, `.goose/recipes`, and `--verify-toolchain-group`/`--verify-toolchain-pin`) to a governed protected default team dir when signed; unchanged when absent.
+  - Enforces all 2026-11-15 invariants fail-closed: target brings no new keys (subset + byte-identical to `.github/agents`), cross-surface rollback high-water (`cross_surface_high_water`), cross-surface aggregate exception cap (`assert_cross_surface_cap`), cross-surface single-consumption replay guard (`assert_not_consumed_elsewhere`), and cross-surface HALT union (C-2).
+
 ### Added (Component-Model Guest Support in `wasm_exec` — #888 / #569 C1–C9)
 
 - **Component-model grant enforcement (`agentteams/wasm_exec.py`, `agentteams/wasm_mcp.py`, `agentteams/data/agentteams-wasm-mcp.py`, `#888`):** Implemented all nine `@security` conditions (C1–C9, `#569`) while keeping `wasm_exec.py` stdlib-only and preserving baseAgent parity mode:

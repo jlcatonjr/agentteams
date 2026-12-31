@@ -473,6 +473,7 @@ ENFORCEMENT_MODULES: tuple[str, ...] = (
     "agentteams/cli/dev_merge.py",               # the signed integration-branch merge authorization and --merge-pr
     "agentteams/cli/dev_merge_commands.py",      # resolves the governance dir (verify-key store) for --merge-pr
     "agentteams/cli/dev_merge_release.py",       # --merge-pr's release-mechanics, pin and enforcement-code refusals (1.3.2)
+    "agentteams/cli/governance_redirect.py",     # #493: operator-signed .github/agents governance-dir redirect
     "agentteams/cli/managed_merge.py",           # #602: the signed managed-repository merge authorization and verifier
     "agentteams/cli/managed_merge_commands.py",  # #602: resolves the governance dir for the managed-merge verbs
     "agentteams/cli/merge_authorization_switch.py",  # #602: both merge authorizations' flags (an edit could reroute --pr)
