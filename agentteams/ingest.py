@@ -178,7 +178,7 @@ def _load_markdown(path: Path) -> dict[str, Any]:
             repos = parse_source_repositories_table(body)
             if repos:
                 desc["source_repositories"] = repos
-            elif not authority_from_heading:
+            if not authority_from_heading:
                 desc["authority_sources"] = _parse_authority_sources(body)
         elif "source" in heading_l and "reference" not in heading_l:
             if not authority_from_heading:

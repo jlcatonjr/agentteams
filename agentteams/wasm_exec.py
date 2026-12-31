@@ -278,7 +278,7 @@ def _check_component_imports(data: bytes, *, depth: int = 0) -> None:
                     name = data[ip:ip + nlen].decode("utf-8")
                 except UnicodeDecodeError as exc:
                     raise WasmExecError("component import name is not valid UTF-8") from exc
-                if name == "decide" or not _COMPONENT_IMPORT_RE.match(name):
+                if name == "decide" or not _COMPONENT_IMPORT_RE.fullmatch(name):
                     raise WasmExecError(f"component import {name!r} is not on the C6 allowlist")
                 ip = _skip_externdesc(data, ip + nlen, send)
             if ip != send:

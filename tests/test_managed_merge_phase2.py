@@ -52,7 +52,7 @@ def test_managed_merge_rule_fence_and_registries() -> None:
     tpl = TEMPLATE.read_text(encoding="utf-8")
     assert "<!-- AGENTTEAMS:BEGIN managed_merge_rule v=1 -->" in tpl
     assert "<!-- AGENTTEAMS:END managed_merge_rule -->" in tpl
-    assert "Rule 11(d) third named exemption" in tpl
+    assert "third named constraint-relaxing exemption" in tpl
     assert "These three are the only such authorizations" in tpl
     assert "managed_merge_rule" in fences._TEMPLATE_AUTHORITATIVE_FENCES
     assert "managed_merge_rule" in budget.AUTHORIZATION_FENCE_IDS

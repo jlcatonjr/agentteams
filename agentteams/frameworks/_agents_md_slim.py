@@ -129,21 +129,27 @@ def template_dev_merge_block() -> str:
 
 
 def expand_dev_merge_stub(text: str) -> str:
-    """Replace the short dev-merge notice in an exported instruction file with the template's full rule.
+    """Replace short dev-merge / managed-merge notices in an exported instruction file with the template's full rules.
 
     Args:
         text: An instruction file's content.
 
     Returns:
-        *text*, unchanged when its fences do not parse or it does not hold exactly the notice.
+        *text*, unchanged when its fences do not parse or it does not hold a stub notice.
     """
     from agentteams.unfenced import validate_fences
 
-    spans = validate_fences(text) if "dev_merge_rule" in text else []
-    for span in spans if not isinstance(spans, str) else []:
-        block = text[span.start:span.end]
-        if span.sid == "dev_merge_rule" and is_short_form_of(span.sid, block, template_dev_merge_block()):
-            return text[:span.start] + template_dev_merge_block().strip() + block[len(block.rstrip()):] + text[span.end:]
+    for sid, full_fn in (("dev_merge_rule", template_dev_merge_block),
+                         ("managed_merge_rule", template_managed_merge_block)):
+        if sid not in text:
+            continue
+        spans = validate_fences(text)
+        for span in spans if not isinstance(spans, str) else []:
+            block = text[span.start:span.end]
+            full = full_fn()
+            if span.sid == sid and is_short_form_of(span.sid, block, full):
+                text = text[:span.start] + full.strip() + block[len(block.rstrip()):] + text[span.end:]
+                break
     return text
 
 
