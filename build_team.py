@@ -498,54 +498,10 @@ def _prune_removed_files(
     yes: bool,
     dry_run: bool,
 ) -> int:
-    """Delete agent files that the new manifest no longer includes.
+    """Delete retired generated agent files with marker checks, hand-edit preview, C-5 gate, and pre-delete backup."""
+    from agentteams._prune_guard import execute_guarded_prune
 
-    Args:
-        removed_files: List of file-entry dicts from StructuralDiffReport.removed_files.
-        output_dir:    Root agents directory.
-        yes:           If True, skip interactive confirmation.
-        dry_run:       If True, report but do not delete.
-
-    Returns:
-        0 on success, 1 if user declined or an error occurred.
-    """
-    paths = [emit._resolve_path(output_dir, f["path"]) for f in removed_files]
-    existing = [p for p in paths if p.exists()]
-    if not existing:
-        return 0
-
-    print(f"\n  --prune: {len(existing)} file(s) to remove:")
-    for p in existing:
-        print(f"    {p.name}")
-
-    if dry_run:
-        print("  (dry-run: no files deleted)")
-        return 0
-
-    try:
-        security_gate._assert_destructive_action_allowed(output_dir, action="prune")
-    except RuntimeError as exc:
-        print(f"  Security gate blocked prune: {exc}", file=sys.stderr)
-        return 1
-
-    if not yes:
-        try:
-            answer = input("\n  Delete these files? [y/N] ").strip().lower()
-        except EOFError:
-            answer = "n"
-        if answer != "y":
-            print("  Prune cancelled.")
-            return 1
-
-    for p in existing:
-        try:
-            p.unlink()
-            print(f"  Deleted: {p.name}")
-        except OSError as exc:
-            print(f"  Error deleting {p.name}: {exc}", file=sys.stderr)
-            return 1
-
-    return 0
+    return execute_guarded_prune(removed_files, output_dir, yes=yes, dry_run=dry_run)
 
 
 def _attempt_auto_correct(
