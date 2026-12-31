@@ -11,6 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Hardened two-job managed-merge workflow (`agentteams/data/agentteams-managed-merge.yml`, `.github/workflows/agentteams-managed-merge.yml`, `#602`):** Shipped the `agentteams managed merge` workflow (`workflow_dispatch`, per-PR concurrency, `permissions: {}` at top level, `merge` job with `contents: write` + `pull-requests: write`, `dispatch` job with `actions: write`, `persist-credentials: false`, hash-pinned wheel install via `python -I`, `env:` integer PR validation, `--match-head-commit` merge, and `head_sha`-verified post-merge CI dispatch).
 - **Rule 11(d) third named exemption (`agentteams/templates/copilot-instructions.template.md`, `agentteams/fences.py`, `agentteams/budget.py`, `agentteams/agents_md_order.py`, `#602`):** Added template-authoritative `managed_merge_rule` fence documenting `.agentteams/managed-merge-authorization.json` as the constitution's third named Rule 11(d) exemption (no sunset, no cap slot), managed-team-only `@security` PASS (`<= 24h`), cross-repo HALT binding, release-only default-branch exception, Tier 1 orchestrator coordination, and non-required-check behavior on private repos.
 
+### Added (Component-Model Guest Support in `wasm_exec` — #888 / #569 C1–C9)
+
+- **Component-model grant enforcement (`agentteams/wasm_exec.py`, `agentteams/wasm_mcp.py`, `agentteams/data/agentteams-wasm-mcp.py`, `#888`):** Implemented all nine `@security` conditions (C1–C9, `#569`) while keeping `wasm_exec.py` stdlib-only and preserving baseAgent parity mode:
+  - C1/C2/C3: `max-table-elements=10000` in `GRANT_SPEC["extensions"]` (re-pinned `GRANT_SPEC_SHA256`), halved 64 KiB page-aligned `max-memory-size` (refusing `< 131072` bytes), and zero mounts/`src_files` for component grants.
+  - C4/C5: Host-built closed-grammar ASCII WAVE `encode_component_invoke` / `decode_component_invoke` (`run([...])`, byte-for-byte round-trip) and exact 12-element tail `--invoke <wave> -- <abs component>` (no `--argv0`).
+  - C6/C7/C8/C9: Fail-closed stdlib binary component parser (`0x0A` import allowlist + `0x04` nested-component empty-import enforcement), mandatory `os_confinement == "nested"` in `materialize()`, optional `component_probe` checks in `probe()`, updated `docs_src/api-reference/wasm-exec.md`, and `INTENTIONAL_DIFFERENCES["component-grant-mode"]`.
+
 ### Fixed (Vulnscan 2026-12-30 Run Remediation: MCP JSON Cap, Exact `Cargo.toml` Pins, Hold Refresh, and Mirror Auth)
 
 - **`mcp.py` `list_findings` truncation & `stage-major` guard (`agentteams/vulnscan/mcp.py`):**
