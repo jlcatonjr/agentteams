@@ -38,7 +38,9 @@ BRIEF = ROOT / "examples" / "research-project" / "brief.json"
 #: Raising it needs a reason in the CHANGELOG: every byte here lands in every team's AGENTS.md.
 #: Bumped 23_132 -> 23_713 (+581 B, still under 24_000 B Antigravity budget) for default-on
 #: `auto_merge_on_green_ci` scoped protocol rule in `github_management_rule` (2026-12-19).
-GENERATOR_FIXED_BASELINE = 23_713
+#: Bumped 23_713 -> 23_995 (+282 B, still under 24_000 B Antigravity budget) for `#602` Phase 2
+#: `managed_merge_rule` Rule 11(d) third named exemption stub (2026-12-30).
+GENERATOR_FIXED_BASELINE = 23_995
 
 
 @pytest.fixture(scope="module")

@@ -45,7 +45,7 @@ HEAD = NOTICE + "# Team\n\n"
 RULES_NOTE = "\n".join(_GENERATED_NOTES[0]) + "\n"
 #: The seven in an order an older file could have.
 SHUFFLED = ("toolchain_group_rule", "constitutional_core", "governed_workspace_term", "dev_merge_rule",
-            "constitutional_rules_baseline", "session_work_rule", "github_management_rule")
+            "managed_merge_rule", "constitutional_rules_baseline", "session_work_rule", "github_management_rule")
 
 
 def _fence(sid: str, body: str | None = None) -> str:
@@ -141,7 +141,7 @@ def test_sections_and_project_text_are_the_same_set_in_their_own_order(tmp_path,
     blocks = [{s.sid: t[s.start:s.end] for s in movable_fences(t)} for t in (old, new)]
     assert blocks[0] == blocks[1]
     assert sorted(new.splitlines(keepends=True)) == sorted(old.splitlines(keepends=True))
-    assert re.findall(r"Project text \d", new) == [f"Project text {i}" for i in range(7)]
+    assert re.findall(r"Project text \d", new) == [f"Project text {i}" for i in range(len(SHUFFLED))]
     assert new.index("Project text 0") > new.index("END governed_workspace_term")
     out = capsys.readouterr().out
     for i, sid in enumerate(SHUFFLED):

@@ -29,6 +29,8 @@ from pathlib import Path
 
 #: The signed file whose presence keeps the full rule (``cli.dev_merge.AUTH_FILE_REL``; a test ties the two).
 DEV_MERGE_AUTH_REL = ".agentteams/dev-merge-authorization.json"
+#: The signed file whose presence keeps the full managed-merge rule (``cli.managed_merge.AUTH_FILE_REL``).
+MANAGED_MERGE_AUTH_REL = ".agentteams/managed-merge-authorization.json"
 
 #: The short body. It names no merge route and no permission, and does not say what is enough for any branch.
 DEV_MERGE_STUB_BODY = """\
@@ -37,6 +39,13 @@ DEV_MERGE_STUB_BODY = """\
 Not in force: `.agentteams/dev-merge-authorization.json` was absent when this file was rendered. This section authorizes
 no merge; the GitHub management section and the gate's prompts apply in full. Once the operator has signed that file,
 `agentteams --update --merge` restores the full rule.
+"""
+
+#: The short body when ``.agentteams/managed-merge-authorization.json`` is absent; authorizes nothing.
+MANAGED_MERGE_STUB_BODY = """\
+## Managed-repository merge authorization
+
+Not in force (`.agentteams/managed-merge-authorization.json` absent); authorizes no merge.
 """
 
 _INSTRUCTIONS_TEMPLATE = Path(__file__).resolve().parents[1] / "templates" / "copilot-instructions.template.md"
@@ -63,6 +72,9 @@ def short_fence(fence_id: str, block: str) -> str:
     if fence_id == "dev_merge_rule":
         begin, rest = block.split("\n", 1)
         return f"{begin}\n{DEV_MERGE_STUB_BODY}{rest[rest.rindex('<!--'):]}"
+    if fence_id == "managed_merge_rule":
+        begin, rest = block.split("\n", 1)
+        return f"{begin}\n{MANAGED_MERGE_STUB_BODY}{rest[rest.rindex('<!--'):]}"
     if fence_id == "agent_team":
         return _HANDLE_LINE_RE.sub(r"\1", block)
     return block
@@ -84,7 +96,19 @@ def is_short_form_of(fence_id: str, short: str, full: str) -> bool:
     """
     if fence_id == "dev_merge_rule" and full.strip() != template_dev_merge_block().strip():
         return False
+    if fence_id == "managed_merge_rule" and full.strip() != template_managed_merge_block().strip():
+        return False
     return short.strip() != full.strip() and short_fence(fence_id, full).strip() == short.strip()
+
+
+def template_managed_merge_block() -> str:
+    """The shipped template's full ``managed_merge_rule`` block (it holds no placeholder)."""
+    from agentteams.fences import _extract_fenced_regions
+
+    regions = _extract_fenced_regions(_INSTRUCTIONS_TEMPLATE.read_text(encoding="utf-8"))
+    if not isinstance(regions, dict) or "managed_merge_rule" not in regions:
+        raise ValueError(f"{_INSTRUCTIONS_TEMPLATE.name}: no managed_merge_rule section")
+    return regions["managed_merge_rule"]
 
 
 def template_dev_merge_block() -> str:
@@ -175,6 +199,8 @@ def slim_agents_md(content: str, project_root: Path) -> str:
             return content
     else:
         wanted.add("dev_merge_rule")
+    if not os.path.lexists(Path(project_root) / MANAGED_MERGE_AUTH_REL):
+        wanted.add("managed_merge_rule")
     for span in sorted((s for s in spans if s.sid in wanted), key=lambda s: s.start, reverse=True):
         content = content[:span.start] + short_fence(span.sid, content[span.start:span.end]) + content[span.end:]
     return content
