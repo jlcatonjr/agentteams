@@ -35,6 +35,12 @@ from typing import Any, Literal, Protocol
 
 # --- the pinned grant (canonical spec; P19 parity-tests it against baseAgent) ------------------------------------
 
+#: Agentteams-only cap on table elements for component-model guests (C1, #569/#888).
+COMPONENT_MAX_TABLE_ELEMENTS = 10_000
+#: Minimum component grant memory (128 KiB = two 64 KiB pages, C2).
+COMPONENT_MIN_MEMORY_BYTES = 131_072
+_WASM_PAGE_BYTES = 65_536
+
 #: The canonical wasmtime grant. ``python -m agentteams.wasm_exec --print-spec`` prints it as canonical JSON.
 GRANT_SPEC: Mapping[str, Any] = {
     "schema": "agentteams-wasm-grant/v1",
@@ -55,6 +61,7 @@ GRANT_SPEC: Mapping[str, Any] = {
                              "derived from Grant.mounts and runtime mounts, per P02 §5.2 (no '::' in host; closed "
                              "guest grammar /project/<rel>, /scratch, /src, /lib). BA's assertGrantFlags keeps "
                              "refusing --dir.",
+        "component-max-table-elements": COMPONENT_MAX_TABLE_ELEMENTS,
     },
 }
 _SPEC_JSON = json.dumps(GRANT_SPEC, sort_keys=True, separators=(",", ":"))
@@ -116,7 +123,6 @@ class WasmExecError(Exception):
 @dataclass(frozen=True)
 class Limits:
     """Engine limits for one run; each must lie inside :data:`LIMIT_BOUNDS`."""
-
     fuel: int
     max_memory_bytes: int
     timeout_s: int
@@ -127,31 +133,22 @@ class Limits:
             if type(value) is not int or not lo <= value <= hi:
                 raise WasmExecError(f"limit {name}={value!r} outside [{lo}, {hi}]")
 
-
 #: The spec's defaults: fuel 1e10, 64 MiB, 120 s (baseAgent's pinned limits).
 DEFAULT_LIMITS = Limits(fuel=GRANT_SPEC["defaults"]["fuel"], max_memory_bytes=GRANT_SPEC["defaults"]["max_memory_bytes"],
                         timeout_s=int(GRANT_SPEC["defaults"]["timeout"].rstrip("s")))
 
-
 def _check_host(host: str) -> None:
     if host == RUN_SCRATCH:
         return
-    # wasmtime splits --dir HOST::GUEST[::opts] on ':' runs, so ANY ':' in the host path is refused, not only
-    # '::' (a single ':' can still shift the split on some releases). The one exception is a Windows drive prefix.
     rest = host[2:] if os.name == "nt" and isinstance(host, str) and _WIN_DRIVE.match(host) else host
     if not isinstance(host, str) or not os.path.isabs(host) or ":" in rest or host.startswith("-"):
         raise WasmExecError(f"mount host {host!r} must be an absolute path without ':'; refused")
     if any(c in host for c in _BAD_HOST_CHARS) or any(ord(c) < 0x20 or ord(c) == 0x7F for c in host):
         raise WasmExecError(f"mount host {host!r} contains a character that can't be passed safely; refused")
 
-
 @dataclass(frozen=True)
 class Mount:
-    """One preopened directory: ``host`` (absolute, real) seen by the guest as ``guest``.
-
-    Guest names (R9): ``/project/<rel>`` (ro), ``/scratch`` (rw), ``/src`` and ``/lib[/...]`` (ro, runtime only).
-    """
-
+    """One preopened directory: ``host`` (absolute, real) seen by the guest as ``guest`` (/project/<rel>, /scratch, /src, /lib)."""
     host: str
     guest: str
     mode: Literal["ro", "rw"]
@@ -168,11 +165,9 @@ class Mount:
         if self.host == RUN_SCRATCH and self.guest != "/scratch":
             raise WasmExecError(f"{RUN_SCRATCH} may only back /scratch")
 
-
 @dataclass(frozen=True)
 class Grant:
     """What a guest may touch: its ``mounts`` (``/project/<rel>`` ro, at most one ``/scratch`` rw) and ``limits``."""
-
     mounts: tuple[Mount, ...]
     limits: Limits
 
@@ -187,28 +182,126 @@ class Grant:
         if len(set(guests)) != len(guests):
             raise WasmExecError("a guest name may be mounted once")
 
-
 #: The default grant: no mounts, :data:`DEFAULT_LIMITS` (baseAgent's exact compute-only grant).
 COMPUTE_ONLY = Grant(mounts=(), limits=DEFAULT_LIMITS)
+_COMPONENT_IMPORT_RE = re.compile(
+    r"^wasi:(cli/(environment|exit|stdin|stdout|stderr|terminal-[a-z0-9-]+)|(io|clocks|random)/[a-z0-9-]+)@0\.2\.\d+$",
+    re.ASCII,
+)
+_COMP_SECTION_IDS = frozenset(range(0x00, 0x0C))
 
 
-def grant_flags(limits: Limits, *, profile: str = "module") -> list[str]:
-    """The six pinned flag elements for *limits*.
+def encode_component_invoke(args: Sequence[str]) -> str:
+    """Build the closed-grammar WAVE ``--invoke`` string for ``run`` from *args* (C4).
 
-    Args:
-        limits: The engine limits.
-        profile: ``"module"`` or ``"component"`` (the latter for baseAgent parity only).
+    Args: args (ASCII ``0x20..0x7E``, no quotes/backslashes/controls). Returns: ``run([...])``. Raises: WasmExecError.
+    """
+    checked = _check_args(args)
+    for a in checked:
+        if any(ord(c) < 0x20 or ord(c) > 0x7E or c in ('"', "\\") for c in a):
+            raise WasmExecError(f"component invoke arg {a!r} contains disallowed character (ASCII, no quotes/backslash)")
+    return "run([" + ", ".join(f'"{a}"' for a in checked) + "])"
 
-    Returns:
-        ``["-C", C, "-W", W, "-S", S]``.
 
-    Raises:
-        WasmExecError: For an unknown profile.
+def decode_component_invoke(wave: str) -> list[str]:
+    """Re-parse a closed-grammar WAVE ``--invoke`` string and verify byte-for-byte round-trip (C4).
+    Args: wave. Returns: decoded args list. Raises: WasmExecError."""
+    if not isinstance(wave, str) or not wave.startswith("run([") or not wave.endswith("])"):
+        raise WasmExecError(f"refused component --invoke: {wave!r} does not match run([...])")
+    inner, out, i = wave[5:-2], [], 0
+    while i < len(inner):
+        if inner[i] != '"':
+            raise WasmExecError("refused component --invoke: expected '\"'")
+        j = inner.find('"', i + 1)
+        if j < 0:
+            raise WasmExecError("refused component --invoke: unterminated string")
+        out.append(inner[i + 1:j])
+        i = j + 1
+        if i < len(inner):
+            if inner[i:i + 2] != ", " or i + 2 == len(inner):
+                raise WasmExecError("refused component --invoke: bad separator")
+            i += 2
+    if encode_component_invoke(out) != wave:
+        raise WasmExecError("refused component --invoke: failed byte-for-byte round-trip")
+    return out
+
+def _read_uleb(buf: bytes, pos: int, end: int) -> tuple[int, int]:
+    val = shift = 0
+    for _ in range(5):
+        if pos >= end:
+            raise WasmExecError("component binary truncated in LEB128")
+        b, pos = buf[pos], pos + 1
+        val |= (b & 0x7F) << shift
+        if not (b & 0x80):
+            return val, pos
+        shift += 7
+    raise WasmExecError("component binary LEB128 overflow")
+
+def _skip_externdesc(buf: bytes, pos: int, end: int) -> int:
+    if pos >= end:
+        raise WasmExecError("component import truncated before externdesc")
+    tag, pos = buf[pos], pos + 1
+    if tag == 0x00 and pos < end and buf[pos] == 0x11:
+        return _read_uleb(buf, pos + 1, end)[1]
+    if tag in (0x01, 0x04, 0x05):
+        return _read_uleb(buf, pos, end)[1]
+    if tag == 0x03 and pos < end and buf[pos] in (0x00, 0x01):
+        return _read_uleb(buf, pos + 1, end)[1] if buf[pos] == 0x00 else pos + 1
+    raise WasmExecError(f"component import: unrecognized externdesc tag 0x{tag:02x}")
+
+def _check_component_imports(data: bytes, *, depth: int = 0) -> None:
+    """Validate component sections (0x0A imports, 0x04 nested components) fail-closed (C6)."""
+    if depth > 8 or len(data) < 8 or data[:8] != _COMPONENT_HEADER:
+        raise WasmExecError("invalid WebAssembly component header or nesting depth exceeded")
+    pos, end = 8, len(data)
+    while pos < end:
+        sid, pos = data[pos], pos + 1
+        if sid not in _COMP_SECTION_IDS:
+            raise WasmExecError(f"unrecognized component section id 0x{sid:02x}; refused")
+        slen, pos = _read_uleb(data, pos, end)
+        send = pos + slen
+        if send > end:
+            raise WasmExecError(f"component section 0x{sid:02x} exceeds file bounds")
+        if sid == 0x04:
+            _check_component_imports(data[pos:send], depth=depth + 1)
+        elif sid == 0x0A:
+            count, ip = _read_uleb(data, pos, send)
+            if count > 4096 or (depth > 0 and count > 0):
+                raise WasmExecError("nested component must have an empty import section (C6)" if depth > 0 else "component import count exceeds cap")
+            for _ in range(count):
+                if ip >= send or data[ip] not in (0x00, 0x01):
+                    raise WasmExecError("component import: unrecognized importname discriminant")
+                nlen, ip = _read_uleb(data, ip + 1, send)
+                if ip + nlen > send:
+                    raise WasmExecError("component import name exceeds section bounds")
+                try:
+                    name = data[ip:ip + nlen].decode("utf-8")
+                except UnicodeDecodeError as exc:
+                    raise WasmExecError("component import name is not valid UTF-8") from exc
+                if name == "decide" or not _COMPONENT_IMPORT_RE.fullmatch(name):
+                    raise WasmExecError(f"component import {name!r} is not on the C6 allowlist")
+                ip = _skip_externdesc(data, ip + nlen, send)
+            if ip != send:
+                raise WasmExecError("component import section has trailing bytes")
+        pos = send
+
+
+def grant_flags(limits: Limits, *, profile: str = "module", grant_mode: bool = False) -> list[str]:
+    """The six pinned flag elements for *limits* (``profile``: ``module`` or ``component``).
+
+    Args: limits, profile, grant_mode (True applies C1 ``max-table-elements`` and C2 halved memory for components).
+    Returns: ``["-C", C, "-W", W, "-S", S]``. Raises: WasmExecError.
     """
     if profile not in GRANT_SPEC["W_fixed"]:
         raise WasmExecError(f"unknown grant profile {profile!r}")
+    mem, suffix = limits.max_memory_bytes, GRANT_SPEC["W_fixed"][profile]
+    if profile == "component" and grant_mode:
+        if mem < COMPONENT_MIN_MEMORY_BYTES:
+            raise WasmExecError(f"component max_memory_bytes={mem} < {COMPONENT_MIN_MEMORY_BYTES} (C2)")
+        mem = ((mem // 2) // _WASM_PAGE_BYTES) * _WASM_PAGE_BYTES
+        suffix = f"{suffix},max-table-elements={COMPONENT_MAX_TABLE_ELEMENTS}"
     return ["-C", GRANT_SPEC["C"], "-W", f"fuel={limits.fuel},timeout={limits.timeout_s}s,max-memory-size="
-            f"{limits.max_memory_bytes},{GRANT_SPEC['W_fixed'][profile]}", "-S", GRANT_SPEC["S"]]
+            f"{mem},{suffix}", "-S", GRANT_SPEC["S"]]
 
 
 def _check_args(args: Sequence[str]) -> list[str]:
@@ -221,23 +314,22 @@ def _check_args(args: Sequence[str]) -> list[str]:
 
 
 def build_argv(wasmtime: str, module: str, args: Sequence[str], grant: Grant, *,
-               runtime_mounts: tuple[Mount, ...] = (), argv0: str | None = None) -> list[str]:
+               runtime_mounts: tuple[Mount, ...] = (), argv0: str | None = None,
+               profile: str = "module") -> list[str]:
     """Build the full wasmtime argv and check it with :func:`assert_grant_shape`.
 
-    Args:
-        wasmtime: Absolute path of the wasmtime binary.
-        module: Absolute path of the core module.
-        args: Guest arguments (after ``--`` and the module, so wasmtime never parses them).
-        grant: The grant; its mounts' hosts are the paths actually preopened.
-        runtime_mounts: Interpreter mounts (``/lib...``, ``/src``), preopened first.
-        argv0: The guest's ``argv[0]`` (default: module basename without ``.wasm``).
-
-    Returns:
-        ``[wasmtime, "run", <6 flags>, ("--dir", "host::guest")*, "--argv0", argv0, "--", module, *args]``.
-
-    Raises:
-        WasmExecError: When the result is not the pinned shape.
+    Args: wasmtime, module, args, grant, runtime_mounts, argv0, profile (``module`` or ``component``).
+    Returns: validated argv list. Raises: WasmExecError.
     """
+    if profile == "component":
+        if argv0 is not None:
+            raise WasmExecError("component-model guests refuse --argv0 (C5)")
+        if grant.mounts or runtime_mounts:
+            raise WasmExecError("component-model guests may not carry mounts (C3)")
+        argv = [wasmtime, "run", *grant_flags(grant.limits, profile="component", grant_mode=True),
+                "--invoke", encode_component_invoke(args), "--", module]
+        assert_grant_shape(argv, grant, profile="component")
+        return argv
     name = argv0 if argv0 is not None else _argv0(module)
     argv = [wasmtime, "run", *grant_flags(grant.limits)]
     for m in (*runtime_mounts, *grant.mounts):
@@ -249,30 +341,14 @@ def build_argv(wasmtime: str, module: str, args: Sequence[str], grant: Grant, *,
 
 def assert_grant_shape(argv: Sequence[str], grant: Grant | None, *, runtime_mounts: tuple[Mount, ...] = (),
                        profile: str = "module") -> None:
-    """Refuse any wasmtime argv that is not exactly the pinned shape.
+    """Refuse any wasmtime argv that is not exactly the pinned shape (grant mode or baseAgent parity mode).
 
-    With a :class:`Grant`, the flags must equal those built from ``grant.limits`` and the ``--dir`` pairs exactly
-    *runtime_mounts* then ``grant.mounts``. With ``grant=None`` (baseAgent parity) the limits are read back and
-    bound-checked, ``<n>ms`` timeouts pass and any ``--dir`` is refused, as baseAgent's ``assertGrantFlags``.
-
-    Args:
-        argv: ``[wasmtime, "run", ...]``.
-        grant: The grant the argv must carry, or None for parity mode.
-        runtime_mounts: The runtime mounts the argv must carry first (grant mode).
-        profile: ``"module"``; ``"component"`` is accepted in parity mode only.
-
-    Returns:
-        None.
-
-    Raises:
-        WasmExecError: Naming the first element that differs from the pinned value.
+    Args: argv, grant (or None for parity mode), runtime_mounts, profile. Returns: None. Raises: WasmExecError.
     """
     a = list(argv)
     if len(a) < 12 or not all(isinstance(x, str) for x in a) or a[1] != "run":
-        raise WasmExecError("refused wasmtime argv: not [wasmtime, 'run', <6 flags>, ..., '--argv0', n, '--', m]")
-    if grant is not None and profile != "module":
-        raise WasmExecError("component-model guests are not supported in v1")
-    want = grant_flags(grant.limits if grant else DEFAULT_LIMITS, profile=profile)
+        raise WasmExecError("refused wasmtime argv: not [wasmtime, 'run', <6 flags>, ..., tail]")
+    want = grant_flags(grant.limits if grant else DEFAULT_LIMITS, profile=profile, grant_mode=grant is not None)
     m = _W_RE.match(a[5]) if a[2:5] == want[:3] else None
     if m is not None:
         tms = int(m[2]) * (1000 if m[3] == "s" else 1)
@@ -285,6 +361,15 @@ def assert_grant_shape(argv: Sequence[str], grant: Grant | None, *, runtime_moun
     for k in range(6):
         if a[2 + k] != want[k]:
             raise WasmExecError(f"refused wasmtime argv: element {2 + k} is {a[2 + k]!r}, pinned {want[k]!r}")
+    if grant is not None and profile == "component":
+        if grant.mounts or runtime_mounts:
+            raise WasmExecError("refused wasmtime argv: component grants may not carry mounts (C3)")
+        if len(a) != 12 or a[8] != "--invoke" or a[10] != "--":
+            raise WasmExecError("refused wasmtime argv: component tail must be '--invoke <wave> -- <abs component>'")
+        decode_component_invoke(a[9])
+        if not os.path.isabs(a[11]):
+            raise WasmExecError("refused wasmtime argv: the component path must be absolute")
+        return
     i, dirs = 8, []
     while i + 1 < len(a) and a[i] == "--dir":
         dirs.append(a[i + 1])
@@ -314,8 +399,8 @@ def _argv0(module: str) -> str:
     return name if _ARGV0_RE.match(name) else "guest"
 
 
-def _hash_module(path: str) -> str:
-    """Open *path* without following a final symlink, check the core-module header, return its sha256."""
+def _hash_module(path: str) -> tuple[str, Literal["module", "component"]]:
+    """Open *path* without following a final symlink, check binary header (and C6 imports), return (sha256, kind)."""
     try:
         fd = os.open(path, os.O_RDONLY | _NOFOLLOW)
     except OSError as exc:
@@ -326,19 +411,20 @@ def _hash_module(path: str) -> str:
             raise WasmExecError(f"module {path!r} must be a regular file of at most {MAX_MODULE_BYTES} bytes")
         head = fh.read(8)
         if head == _COMPONENT_HEADER:
-            raise WasmExecError("component-model guests are not supported in v1")
+            data = head + fh.read()
+            _check_component_imports(data)
+            return hashlib.sha256(data).hexdigest(), "component"
         if head != _CORE_HEADER:
             raise WasmExecError(f"{path!r} is not a WebAssembly core module (binary '\\0asm' v1 header required)")
         digest = hashlib.sha256(head)
         for chunk in iter(lambda: fh.read(1 << 20), b""):
             digest.update(chunk)
-    return digest.hexdigest()
+    return digest.hexdigest(), "module"
 
 
 @dataclass(frozen=True)
 class Prepared:
-    """A validated module + grant, ready for :func:`run` / :func:`materialize` (no filesystem writes yet)."""
-
+    """A validated module or component + grant, ready for :func:`run` / :func:`materialize`."""
     module: str
     module_sha256: str
     grant: Grant
@@ -346,25 +432,15 @@ class Prepared:
     src_files: tuple[tuple[str, bytes], ...]
     argv0: str
     compile_grace_s: int = DEFAULT_COMPILE_GRACE_S
+    kind: Literal["module", "component"] = "module"
 
 
 def prepare(module: str | Path, *, grant: Grant, runtime_mounts: tuple[Mount, ...] = (),
             src_files: Mapping[str, bytes] | None = None, compile_grace_s: int = DEFAULT_COMPILE_GRACE_S
             ) -> Prepared:
-    """Validate a module, its grant, its runtime mounts and its private source files.
+    """Validate a core module or C6-compliant component, its grant, runtime mounts and private source files.
 
-    Args:
-        module: Path of a binary core module (``.wat`` text and components are refused).
-        grant: The agent's grant.
-        runtime_mounts: ``ro`` ``/lib[/...]`` mounts; hosts must lie inside the module's directory (checked on use).
-        src_files: Guest source files, written to a private read-only ``/src`` per run.
-        compile_grace_s: Seconds added to the outer timeout for compilation (at most 120).
-
-    Returns:
-        A :class:`Prepared`.
-
-    Raises:
-        WasmExecError: On any refusal.
+    Args: module, grant, runtime_mounts, src_files, compile_grace_s. Returns: Prepared. Raises: WasmExecError.
     """
     if not isinstance(grant, Grant):
         raise WasmExecError("grant must be a Grant")
@@ -382,9 +458,14 @@ def prepare(module: str | Path, *, grant: Grant, runtime_mounts: tuple[Mount, ..
     if type(compile_grace_s) is not int or not 0 <= compile_grace_s <= MAX_COMPILE_GRACE_S:
         raise WasmExecError(f"compile_grace_s must be an int in [0, {MAX_COMPILE_GRACE_S}]")
     path = os.path.abspath(str(module))
-    sha = _hash_module(path)
+    sha, kind = _hash_module(path)
+    if kind == "component":
+        if grant.mounts or runtime_mounts or files:
+            raise WasmExecError("component-model guests may not carry mounts or src_files (C3)")
+        if grant.limits.max_memory_bytes < COMPONENT_MIN_MEMORY_BYTES:
+            raise WasmExecError(f"component max_memory_bytes < {COMPONENT_MIN_MEMORY_BYTES} (C2)")
     return Prepared(module=path, module_sha256=sha, grant=grant, runtime_mounts=tuple(runtime_mounts),
-                    src_files=files, argv0=_argv0(path), compile_grace_s=compile_grace_s)
+                    src_files=files, argv0=_argv0(path), compile_grace_s=compile_grace_s, kind=kind)
 
 
 # --- results, traps, copy-out ----------------------------------------------------------------------------------------
@@ -392,7 +473,6 @@ def prepare(module: str | Path, *, grant: Grant, runtime_mounts: tuple[Mount, ..
 @dataclass(frozen=True)
 class WasmResult:
     """The outcome of one run. ``stdout`` / ``stderr`` are untrusted guest bytes (C-4); ``trap`` is diagnostic."""
-
     exit_code: int
     stdout: bytes
     stderr: bytes
@@ -411,20 +491,8 @@ _TRAP_TEXTS = (("all fuel consumed by WebAssembly", "fuel"), ("wasm trap: interr
 
 
 def classify_trap(exit_code: int, stderr_tail: bytes, *, host_label: str | None = None) -> str | None:
-    """Map an exit to a diagnostic trap label (texts measured on wasmtime 36.0.16, 2026-10-31).
-
-    Args:
-        exit_code: wasmtime's exit code.
-        stderr_tail: Its stderr; only the last 4 KiB is scanned.
-        host_label: ``"host-timeout"`` / ``"output-cap"`` when the host killed the run (wins).
-
-    Returns:
-        ``host-timeout``, ``output-cap``, ``fuel``, ``timeout``, ``memory``, ``trap:<text>``, ``wasmtime-error``
-        or None.
-
-    Raises:
-        Nothing.
-    """
+    """Map an exit to a diagnostic trap label (last 4 KiB of stderr; *host_label* wins).
+    Args: exit_code, stderr_tail, host_label. Returns: trap label or None. Raises: Nothing."""
     if host_label or exit_code == 0:
         return host_label or None
     tail = stderr_tail[-4096:].decode("utf-8", "replace")
@@ -436,17 +504,8 @@ def classify_trap(exit_code: int, stderr_tail: bytes, *, host_label: str | None 
 
 
 def copy_out_refused(name: str) -> bool:
-    """Whether a guest-written file may not be copied out of scratch (R8): an instruction file a harness loads.
-
-    Args:
-        name: The file name (only the basename is considered; case-insensitive, as APFS/NTFS are).
-
-    Returns:
-        True for ``CLAUDE.md``, ``AGENTS.md``, ``GEMINI.md``, ``.cursorrules`` and ``*.agent.md``.
-
-    Raises:
-        Nothing.
-    """
+    """Whether a guest-written file may not be copied out of scratch (R8: harness instruction files).
+    Args: name (basename, case-insensitive). Returns: True if refused. Raises: Nothing."""
     base = name.replace("\\", "/").rsplit("/", 1)[-1].lower()
     return base in {n.lower() for n in REFUSED_COPY_OUT_NAMES} or base.endswith(".agent.md")
 
@@ -574,7 +633,6 @@ def _spawn_env() -> dict[str, str]:
 @dataclass(frozen=True)
 class Launch:
     """A spawnable wasmtime run (for callers that own the ``Popen``, e.g. the runner); call ``cleanup()`` after."""
-
     argv: list[str]
     env: dict[str, str]
     cwd: str
@@ -604,29 +662,15 @@ def materialize(prepared: Prepared, args: Sequence[str], *, project_root: str | 
                 resolver: WasmResolver, profiles: ModuleType, control_plane_protected: bool = False) -> Launch:
     """Turn a :class:`Prepared` into a spawnable, verified, optionally OS-nested wasmtime argv.
 
-    wasmtime and the module run in place, re-hashed now, only when *control_plane_protected* (the caller knows R1
-    write-denies ``.agentteams/`` to sessions) and they lie in its install area (R3′). Otherwise each is copied into
-    ``<project>/.agentteams/wasm/exec/<run-id>/bin`` and the copy re-hashed; never TMPDIR.
-
-    Args:
-        prepared: From :func:`prepare`.
-        args: Guest arguments.
-        project_root: The project root.
-        os_confine: ``auto`` / ``require`` / ``inherited`` (the P08 launcher only) / ``off``.
-        resolver: Provisioning (:class:`WasmResolver`).
-        profiles: The ``agentteams._sandbox_profiles`` module (or the bundle's exec-loaded copy).
-        control_plane_protected: See above.
-
-    Returns:
-        A :class:`Launch`; the caller must call ``cleanup()``.
-
-    Raises:
-        WasmExecError: On any refusal, including a run dir that cannot be created.
+    Args: prepared, args, project_root, os_confine, resolver, profiles, control_plane_protected.
+    Returns: Launch (caller must call ``cleanup()``). Raises: WasmExecError.
     """
     root = os.path.realpath(str(project_root))
     if not os.path.isdir(root):
         raise WasmExecError(f"project root {project_root} is not a directory")
     kind, confinement, reason = _nesting(os_confine, profiles)
+    if prepared.kind == "component" and confinement != "nested":
+        raise WasmExecError(f"component-model guests require os_confinement='nested' (got {confinement!r}, C7)")
     state: dict[str, str] = {}
 
     def run_dir(*sub: str, what: str = "verified copies") -> str:
@@ -651,11 +695,14 @@ def materialize(prepared: Prepared, args: Sequence[str], *, project_root: str | 
             wasmtime = os.path.join(run_dir("bin"), "wasmtime")
         module = os.path.realpath(prepared.module)
         if control_plane_protected and _in_install_area(root, module):
-            got = _hash_module(module)
+            got, mkind = _hash_module(module)
         else:
             got, module = _copy_verified(module, os.path.join(run_dir("bin"), "module.wasm"), 0o400), \
                 os.path.join(run_dir("bin"), "module.wasm")
-        if got != prepared.module_sha256:
+            got2, mkind = _hash_module(module)
+            if got2 != got:
+                raise WasmExecError("module changed after verified copy")
+        if got != prepared.module_sha256 or mkind != prepared.kind:
             raise WasmExecError("module changed since prepare")
         scratch: str | None = None
         for m in prepared.grant.mounts:
@@ -702,7 +749,8 @@ def materialize(prepared: Prepared, args: Sequence[str], *, project_root: str | 
                         group[i] = Mount(dst, m.guest, "ro")
         mounts = [Mount(scratch, m.guest, m.mode) if m.guest == "/scratch" and scratch else m for m in mounts]
         grant = Grant(mounts=tuple(mounts), limits=prepared.grant.limits)
-        argv = build_argv(wasmtime, module, args, grant, runtime_mounts=tuple(runtime), argv0=prepared.argv0)
+        argv = (build_argv(wasmtime, module, args, grant, profile="component") if prepared.kind == "component"
+                else build_argv(wasmtime, module, args, grant, runtime_mounts=tuple(runtime), argv0=prepared.argv0))
         cwd = state.get("dir", "/")
         if kind is not None:
             common: dict[str, Any] = dict(root=Path(root), write_roots=[], tmp_dir=Path(run_dir("tmp")),
@@ -793,19 +841,7 @@ def _check_io(stdin: bytes, stdout_cap: int, stderr_cap: int) -> None:
 
 def execute_launch(launch: Launch, stdin: bytes, *, stdout_cap: int, stderr_cap: int) -> WasmResult:
     """Execute an already-materialized launch (bounded stdio, own process group, host timeout); no cleanup.
-
-    Args:
-        launch: From :func:`materialize` (or rebuilt from one by a caller that prepared it elsewhere).
-        stdin: The guest's stdin (at most 8 MiB; data, never instructions).
-        stdout_cap: Bytes kept from stdout; more kills the run (``trap="output-cap"``, ``truncated``).
-        stderr_cap: The same for stderr.
-
-    Returns:
-        A :class:`WasmResult`.
-
-    Raises:
-        WasmExecError: Oversize/non-bytes stdin, a non-positive cap, or wasmtime could not start.
-    """
+    Args: launch, stdin, stdout_cap, stderr_cap. Returns: WasmResult. Raises: WasmExecError."""
     _check_io(stdin, stdout_cap, stderr_cap)
     started = time.monotonic()
     code, out, err, host = _execute(launch, stdin, stdout_cap, stderr_cap)
@@ -819,25 +855,8 @@ def run(prepared: Prepared, args: Sequence[str], *, stdin: bytes = b"", project_
         os_confine: OsConfine, stdout_cap: int = 1 << 20, stderr_cap: int = 256 << 10, resolver: WasmResolver,
         profiles: ModuleType, control_plane_protected: bool = False) -> WasmResult:
     """Run one guest to completion under the pinned grant.
-
-    Args:
-        prepared: From :func:`prepare`.
-        args: Guest arguments.
-        stdin: The guest's stdin (at most 8 MiB; data, never instructions).
-        project_root: The project root.
-        os_confine: As :func:`materialize`.
-        stdout_cap: Bytes kept from stdout; more kills the run (``trap="output-cap"``, ``truncated``).
-        stderr_cap: The same for stderr.
-        resolver: As :func:`materialize`.
-        profiles: As :func:`materialize`.
-        control_plane_protected: As :func:`materialize`.
-
-    Returns:
-        A :class:`WasmResult`.
-
-    Raises:
-        WasmExecError: On any refusal before the guest starts.
-    """
+    Args: prepared, args, stdin, project_root, os_confine, stdout_cap, stderr_cap, resolver, profiles, control_plane_protected.
+    Returns: WasmResult. Raises: WasmExecError."""
     _check_io(stdin, stdout_cap, stderr_cap)
     launch = materialize(prepared, args, project_root=project_root, os_confine=os_confine, resolver=resolver,
                          profiles=profiles, control_plane_protected=control_plane_protected)
@@ -852,7 +871,6 @@ def run(prepared: Prepared, args: Sequence[str], *, stdin: bytes = b"", project_
 @dataclass(frozen=True)
 class ProbeReport:
     """What :func:`probe` found; ``checks`` holds ``(name, passed, detail)`` in the order run."""
-
     ok: bool
     wasmtime: str | None
     version: str | None
@@ -861,36 +879,27 @@ class ProbeReport:
 
 
 _PROBE_CHECKS = ("resolve", "version", "probe-sha", "deny", "control", "fuel", "memory", "read-only")
+_COMPONENT_PROBE_CHECKS = ("component-import-refusal", "component-two-memory", "component-fuel")
+# Minimal synthetic component importing wasi:http/outgoing-handler@0.2.0 (used by C8 probe import-refusal check).
+_FORBIDDEN_HTTP_COMP = (_COMPONENT_HEADER + b"\x0a\x23\x01\x01\x1dwasi:http/outgoing-handler@0.2.0\x05\x00")
 
 
 def probe(project_root: str | Path, *, resolver: WasmResolver, profiles: ModuleType,
           probe_module: str | Path | None = None, os_confine: Literal["auto", "require"] = "auto",
-          control_plane_protected: bool = False) -> ProbeReport:
-    """Prove the grant holds here: the version pin, a deny run, a control run that must see a widening, the fuel
-    and memory traps, and a write attempt on a read-only mount.
+          control_plane_protected: bool = False, component_probe: str | Path | None = None) -> ProbeReport:
+    """Prove the grant holds here (plus C8 component checks when *component_probe* is supplied).
 
-    Args:
-        project_root: The project root (run dirs go under its ``.agentteams/wasm/exec``).
-        resolver: As :func:`materialize`.
-        profiles: As :func:`materialize`.
-        probe_module: The deny-probe binary; default ``data/wasm_deny_probe.wasm`` beside this file.
-        os_confine: ``auto`` or ``require``.
-        control_plane_protected: As :func:`materialize`.
-
-    Returns:
-        A :class:`ProbeReport`; ``ok`` only when every check ran and passed.
-
-    Raises:
-        Nothing (failures are reported as checks).
+    Args: project_root, resolver, profiles, probe_module, os_confine, control_plane_protected, component_probe.
+    Returns: ProbeReport (``ok`` only when every check ran and passed). Raises: Nothing.
     """
     checks: list[tuple[str, bool, str]] = []
     info: dict[str, str | None] = {"wasmtime": None, "version": None, "os_kind": None}
     module = str(probe_module or Path(__file__).with_name("data") / "wasm_deny_probe.wasm")
 
     def go(name: str, grant: Grant, args: list[str], want: Callable[[WasmResult], bool],
-           src: Mapping[str, bytes] | None = None) -> bool:
+           src: Mapping[str, bytes] | None = None, mod: str | None = None) -> bool:
         try:
-            res = run(prepare(module, grant=grant, src_files=src), args, project_root=project_root,
+            res = run(prepare(mod or module, grant=grant, src_files=src), args, project_root=project_root,
                       os_confine=os_confine, resolver=resolver, profiles=profiles,
                       control_plane_protected=control_plane_protected)
         except WasmExecError as exc:
@@ -923,46 +932,35 @@ def probe(project_root: str | Path, *, resolver: WasmResolver, profiles: ModuleT
            lambda r: r.trap == "fuel")
         go("memory", Grant((), Limits(DEFAULT_LIMITS.fuel, 1 << 20, 30)), ["grow"], lambda r: r.trap == "memory")
         go("read-only", COMPUTE_ONLY, ["write"], lambda r: r.stdout == b"WRITE0\n", src={"probe.txt": b"probe\n"})
-    ok = tuple(c[0] for c in checks) == _PROBE_CHECKS and all(c[1] for c in checks)
+        if component_probe is not None:
+            try:
+                _check_component_imports(_FORBIDDEN_HTTP_COMP)
+                checks.append(("component-import-refusal", False, "forbidden http import was accepted"))
+            except WasmExecError as exc:
+                checks.append(("component-import-refusal", True, str(exc)))
+            cmod = str(component_probe)
+            go("component-two-memory", Grant((), Limits(DEFAULT_LIMITS.fuel, 1 << 20, 30)), ["grow2"],
+               lambda r: r.trap == "memory", mod=cmod)
+            go("component-fuel", Grant((), Limits(1_000_000, DEFAULT_LIMITS.max_memory_bytes, 30)), ["spin"],
+               lambda r: r.trap == "fuel", mod=cmod)
+    want_names = _PROBE_CHECKS + (_COMPONENT_PROBE_CHECKS if component_probe is not None else ())
+    ok = tuple(c[0] for c in checks) == want_names and all(c[1] for c in checks)
     return ProbeReport(ok=ok, checks=tuple(checks), **info)
 
 
 def available(project_root: str | Path, *, resolver: WasmResolver, profiles: ModuleType,
               probe_module: str | Path | None = None, os_confine: Literal["auto", "require"] = "auto",
               control_plane_protected: bool = False) -> str | None:
-    """Whether WASM execution is usable here, proven by :func:`probe` (never just "a binary exists").
-
-    Args:
-        project_root: The project root.
-        resolver: As :func:`materialize`.
-        profiles: As :func:`materialize`.
-        probe_module: The deny-probe binary (the bundle passes its own copy).
-        os_confine: ``auto`` or ``require`` (``require`` fails without a usable OS sandbox).
-        control_plane_protected: As :func:`materialize`.
-
-    Returns:
-        ``"wasmtime <version> (+<seatbelt|bwrap|alone>)"`` when every check passed, else None.
-
-    Raises:
-        Nothing.
-    """
+    """Whether WASM execution is usable here, proven by :func:`probe`.
+    Args: project_root, resolver, profiles, probe_module, os_confine, control_plane_protected.
+    Returns: ``"wasmtime <version> (+<seatbelt|bwrap|alone>)"`` or None. Raises: Nothing."""
     rep = probe(project_root, resolver=resolver, profiles=profiles, probe_module=probe_module, os_confine=os_confine,
                 control_plane_protected=control_plane_protected)
     return f"wasmtime {rep.version} (+{rep.os_kind or 'alone'})" if rep.ok else None
 
-
 def main(argv: Sequence[str] | None = None) -> int:
     """``python -m agentteams.wasm_exec --print-spec``: print :data:`GRANT_SPEC` as canonical JSON.
-
-    Args:
-        argv: Command-line arguments (default ``sys.argv[1:]``).
-
-    Returns:
-        0 after printing, 2 on a usage error.
-
-    Raises:
-        Nothing.
-    """
+    Args: argv. Returns: 0 or 2. Raises: Nothing."""
     if list(sys.argv[1:] if argv is None else argv) != ["--print-spec"]:
         print("usage: python -m agentteams.wasm_exec --print-spec", file=sys.stderr)
         return 2

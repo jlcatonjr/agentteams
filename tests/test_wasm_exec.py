@@ -131,7 +131,7 @@ def test_parity_mode_accepts_ms_and_component_and_refuses_any_dir() -> None:
     with pytest.raises(W.WasmExecError):  # ms spelling is parity-only
         W.assert_grant_shape(_argv(flags=[*f[:3], f[3].replace("timeout=120s", "timeout=120000ms"), *f[4:]]),
                              W.COMPUTE_ONLY)
-    with pytest.raises(W.WasmExecError, match="component"):
+    with pytest.raises(W.WasmExecError, match="element 5"):
         W.assert_grant_shape(_argv(), W.COMPUTE_ONLY, profile="component")
 
 

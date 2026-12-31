@@ -283,7 +283,8 @@ def agents_md_budget_warning(text: str, label: str = "AGENTS.md") -> str | None:
 #: The authorization fences Antigravity must read whole: each must END within its first
 #: ``ANTIGRAVITY_BUDGET_BYTES`` bytes of ``AGENTS.md`` (the template puts governance first for this).
 # Must stay a subset of fences._TEMPLATE_AUTHORITATIVE_FENCES (tests/test_agents_md_size_ratchet.py).
-AUTHORIZATION_FENCE_IDS = ("toolchain_group_rule", "github_management_rule", "dev_merge_rule", "session_work_rule")
+AUTHORIZATION_FENCE_IDS = ("toolchain_group_rule", "github_management_rule", "dev_merge_rule", "managed_merge_rule",
+                           "session_work_rule")
 _FENCE_END_RE = re.compile(r"<!--\s*AGENTTEAMS:END\s+([A-Za-z0-9_]+)\s*-->")
 
 

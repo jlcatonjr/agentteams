@@ -166,6 +166,20 @@ def _load_markdown(path: Path) -> dict[str, Any]:
                 authority_from_heading = True
             elif parsed and "authority_sources" not in desc:  # prose only: a later sources list may replace it
                 desc["authority_sources"] = parsed
+        elif "voice governance" in heading_l:
+            from agentteams._text_governance import parse_voice_governance_markdown
+
+            vg = parse_voice_governance_markdown(body)
+            if vg:
+                desc["voice_governance"] = vg
+        elif "source repositor" in heading_l or "source repo" in heading_l:
+            from agentteams._text_governance import parse_source_repositories_table
+
+            repos = parse_source_repositories_table(body)
+            if repos:
+                desc["source_repositories"] = repos
+            if not authority_from_heading:
+                desc["authority_sources"] = _parse_authority_sources(body)
         elif "source" in heading_l and "reference" not in heading_l:
             if not authority_from_heading:
                 desc["authority_sources"] = _parse_authority_sources(body)
@@ -868,6 +882,10 @@ def _unique(values: list[str]) -> list[str]:
 def validate(description: dict[str, Any]) -> list[str]:
     """Return a list of validation errors. Returns [] if valid."""
     errors: list[str] = []
+    if "voice_governance" in description:
+        from agentteams._text_governance import validate_voice_governance_keys
+
+        errors.extend(validate_voice_governance_keys(description.get("voice_governance")))
 
     goal = description.get("project_goal")
     if not isinstance(goal, str) or not goal.strip():

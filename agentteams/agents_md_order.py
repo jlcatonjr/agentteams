@@ -55,6 +55,7 @@ GOVERNANCE_FENCE_IDS = (
     "toolchain_group_rule",
     "github_management_rule",
     "dev_merge_rule",
+    "managed_merge_rule",
     "session_work_rule",
     "governed_workspace_term",
 )

@@ -68,7 +68,7 @@ GRANT_SCHEMA = "agentteams-wasm-mcp-grant/v1"
 BUNDLE_MODULES: tuple[tuple[str, str, str], ...] = (
     ("_sandbox_profiles", "_sandbox_profiles.py", "efeab077d7000cadd176e7696479b120017ff01229d3c7ad8fa7cee4030f1afa"),
     ("wasm_pins", "wasm_pins.py", "ffda17a642ac6bf606e23f20030aee2b361a8bbccbfee36f8733af646424b9df"),
-    ("wasm_exec", "wasm_exec.py", "e5e676d7f9ae7f78aa41bc08fc1f523be7e7610f2732614a6d9fb97e5b77421a"),
+    ("wasm_exec", "wasm_exec.py", "3832dd78e39a990f5324ffc3ac2233160ab699d64732afb9d311de3a09524f83"),
     ("wasm_guests", "wasm_guests.py", "af3a2cd745190320ff47a1637ea2eb8287bd1cf17a32dcf8c30bbfc7512f0b90"),
 )
 #: The bundle's data files: (installed file, sha256). The pins file is checked against ``--pins-sha256`` instead.

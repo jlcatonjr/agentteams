@@ -133,8 +133,9 @@ def test_stage_fix_held_written_and_surfaced_for_held_and_zero_fix_plans(world: 
     assert "nothing fixable without a major jump" in held[str(repo_held)]["reason"]
     assert str(repo_hash) in held and "no fix rows" in held[str(repo_hash)]["reason"]
     text = mcp.Server(world["run"], world["tmp"], world["tmp"]).call("get_fix_plans", {})
-    assert "**stage-fix held since 2026-10-31 (nothing fixable without a major jump) — do not request `stage-fix`" in text
-    assert "(no `fix` rows in this plan) — do not request `stage-fix`" in text
+    assert ("**stage-fix held since 2026-10-31 (nothing fixable without a major jump) — do not request `stage-fix` "
+            "or `stage-major`") in text
+    assert "(no `fix` rows in this plan) — do not request `stage-fix` or `stage-major`" in text
 
 
 def test_an_already_staged_repository_is_not_marked(world: dict) -> None:

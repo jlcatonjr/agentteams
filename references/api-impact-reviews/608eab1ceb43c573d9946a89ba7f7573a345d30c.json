@@ -1,0 +1,8 @@
+{
+  "patch_id": "608eab1ceb43c573d9946a89ba7f7573a345d30c",
+  "commit": "90e7877c3ef856d23432b397ed9529b340533f17",
+  "subject": "fix(vulnscan): durable fixes for 2026-12-30 run failures (MCP JSON cap, exact Cargo pins, hold refresh, mirror auth)",
+  "impact": "1 symbols added",
+  "note": "Added additive helper cargo_fix.exact_pin_problem(lock, name, old) used by cargo_fix.annotate() to keep Cargo.toml exact-pinned (=x.y.z) crates as plan-only; no existing callers or signatures changed.",
+  "recorded_at": "2026-12-30T20:18:05Z"
+}

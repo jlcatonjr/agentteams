@@ -70,7 +70,7 @@ def print_dry_run_report(
             "notices": list(report.notices),
             "counts": _dry_run_counts(report),
         }
-        payload.update({k: getattr(report, k) for k in ("adopt_orphans_merge", "at_risk_routed_agents", "routing_loss") if getattr(report, k)})
+        payload.update({k: getattr(report, k) for k in ("adopt_orphans_merge", "at_risk_routed_agents", "routing_loss", "archetype_selection_reasons", "selection_warnings") if getattr(report, k)})
         print(_json.dumps(payload, indent=2), file=out)
         return
 

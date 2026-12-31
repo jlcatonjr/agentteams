@@ -1,0 +1,8 @@
+{
+  "patch_id": "ac4cda452547f57cc3331851682f2a185b3eacb3",
+  "commit": "82f05701785d5ee41ef31b5aa64d814ff626eadc",
+  "subject": "feat(managed-merge): implement #602 Phase 2 workflow template and Rule 11(d) third exemption",
+  "impact": "1 symbols added, 2 structural added",
+  "note": "Reviewed #602 Phase 2 additive _agents_md_slim helpers (MANAGED_MERGE_AUTH_REL, MANAGED_MERGE_STUB_BODY, template_managed_merge_block), managed_merge_rule fence, and agentteams-managed-merge.yml workflow.",
+  "recorded_at": "2026-12-30T20:36:39Z"
+}

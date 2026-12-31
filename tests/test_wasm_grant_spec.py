@@ -61,8 +61,13 @@ INTENTIONAL_DIFFERENCES = {
     "grant-mode-timeout-seconds": "agentteams' Limits carry whole seconds (1..3600 s) and grant_flags emits only "
                                   "'<n>s'; an '<n>ms' timeout is accepted only in parity mode. baseAgent accepts "
                                   "'<n>ms' down to 1 ms everywhere. agentteams refuses more in grant mode.",
-    "component-parity-only": "baseAgent runs composed components (--invoke); agentteams v1 refuses components in "
-                             "grant mode (P02 §5.4). The component profile is in GRANT_SPEC for parity coverage only.",
+    "component-grant-mode": "In grant mode, agentteams enforces the 9 @security C1-C9 conditions (#569/#888) on "
+                            "component-model guests: appends max-table-elements=10000 (C1, GRANT_SPEC['extensions']), "
+                            "halves max-memory-size to a 64 KiB page and refuses <131072 bytes (C2), refuses all "
+                            "mounts/src_files (C3), builds a closed-grammar ASCII WAVE --invoke run([...]) (C4), "
+                            "enforces exact tail '--invoke <wave> -- <abs component>' with no --argv0 (C5), "
+                            "checks the stdlib binary import allowlist before launch (C6), and requires "
+                            "os_confinement='nested' (C7). Parity mode (grant=None) matches baseAgent verbatim.",
     "no-env-overrides": "baseAgent's wasmtimeFlags reads BA_WASMTIME_FUEL/MAXMEM/TIMEOUT from the environment; "
                         "agentteams takes limits from the Grant only, so the environment cannot widen them.",
     "never-list-superset": "GRANT_SPEC['never'] names --preload, --allow-precompiled and --config besides baseAgent's "
@@ -365,13 +370,17 @@ def test_difference_grant_mode_timeout_seconds() -> None:
         W.assert_grant_shape(_wrap(ms["flags"]), W.COMPUTE_ONLY)  # grant mode refuses the ms spelling
 
 
-def test_difference_component_parity_only() -> None:
-    """INTENTIONAL_DIFFERENCES['component-parity-only']."""
+def test_difference_component_grant_mode() -> None:
+    """INTENTIONAL_DIFFERENCES['component-grant-mode']."""
     comp = W.grant_flags(W.DEFAULT_LIMITS, profile="component")
-    W.assert_grant_shape(_wrap(comp), None, profile="component")
-    with pytest.raises(W.WasmExecError, match="component"):
-        W.assert_grant_shape(_wrap(comp), W.COMPUTE_ONLY, profile="component")
-    assert "profile" not in W.build_argv.__code__.co_varnames[:W.build_argv.__code__.co_argcount]
+    W.assert_grant_shape(_wrap(comp), None, profile="component")  # parity mode matches baseAgent
+    with pytest.raises(W.WasmExecError):
+        W.assert_grant_shape(_wrap(comp), W.COMPUTE_ONLY, profile="component")  # grant mode requires C1+C2+C5
+    argv = W.build_argv("/abs/wasmtime", "/abs/c.wasm", ["ok"], W.COMPUTE_ONLY, profile="component")
+    assert argv[5].endswith(f",max-table-elements={W.COMPONENT_MAX_TABLE_ELEMENTS}")
+    assert f"max-memory-size={W.DEFAULT_LIMITS.max_memory_bytes // 2}," in argv[5]
+    assert argv[8:] == ["--invoke", 'run(["ok"])', "--", "/abs/c.wasm"]
+    W.assert_grant_shape(argv, W.COMPUTE_ONLY, profile="component")
 
 
 def test_difference_no_env_overrides(monkeypatch: pytest.MonkeyPatch) -> None:

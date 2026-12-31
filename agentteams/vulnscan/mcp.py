@@ -72,6 +72,8 @@ SERVER_VERSION = "1"
 OPS = (*REPO_OPS, "server-audit", "server-dryrun")
 ESCALATION_KINDS = ("malicious", "ioc", "injection", "integrity", "other")
 MAX_TEXT = 200_000
+#: Maximum bytes ``list_findings`` reads from ``summary.json`` (never truncated mid-JSON).
+MAX_SUMMARY_JSON_BYTES = 10 * 1024 * 1024
 SEVERITY = {"critical": 4, "high": 3, "moderate": 2, "low": 1, "any": 0}
 MAX_FINDINGS = 500           # rows list_findings returns; ``total``/``truncated`` say when more matched
 MAX_LINE = 2 * 1024 * 1024   # bytes per JSON-RPC line (a maximal report escapes to ~1.2 MB)
@@ -186,6 +188,19 @@ class Server:
         if not path.is_file():
             raise ToolError(f"{path.name} is not available yet")
         return path.read_text(encoding="utf-8", errors="replace")[:MAX_TEXT]
+
+    def _read_json(self, path: Path, max_bytes: int = MAX_SUMMARY_JSON_BYTES) -> Any:
+        """Read and parse a JSON file up to ``max_bytes`` without ever truncating JSON mid-document."""
+        if not path.is_file():
+            raise ToolError(f"{path.name} is not available yet")
+        with path.open("rb") as fh:
+            raw = fh.read(max_bytes + 1)
+        if len(raw) > max_bytes:
+            raise ToolError(f"{path.name} exceeds {max_bytes} bytes")
+        try:
+            return json.loads(raw.decode("utf-8", errors="replace"))
+        except ValueError as exc:
+            raise ToolError(f"{path.name} is malformed: {exc}") from None
 
     def call(self, name: str, args: dict[str, Any]) -> Any:
         """Dispatch one tool call.
@@ -324,8 +339,9 @@ class Server:
                     safe_why = "no `fix` rows in this plan"
                 else:
                     safe_why = "held at this fix plan"
-                head += (f"**stage-fix held since {hsince} ({safe_why}) — do not request `stage-fix` for this "
-                         "repository until the fix plan changes**\n\n")
+                head += (f"**stage-fix held since {hsince} ({safe_why}) — do not request `stage-fix` or `stage-major` "
+                         "for this repository until the fix plan changes (no direct major-held rows stage-major can "
+                         "take)**\n\n")
         return head + text
 
     def _findings(self, args: dict[str, Any]) -> dict[str, Any]:
@@ -334,7 +350,7 @@ class Server:
         Rows that are not objects or carry no integer severity are skipped (the scan writes ints).
         ``total`` counts every row that matched the filter and ``truncated`` says rows were cut.
         """
-        data = json.loads(self._read(self.run_dir / "summary.json"))
+        data = self._read_json(self.run_dir / "summary.json")
         if not isinstance(data, dict) or not isinstance(data.get("findings", []), list):
             raise ToolError("summary.json is malformed")
         floor = SEVERITY.get(str(args.get("min_severity", "any")), 0)

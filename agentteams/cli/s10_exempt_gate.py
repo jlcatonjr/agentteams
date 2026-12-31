@@ -50,7 +50,7 @@ import sys
 from datetime import UTC, datetime
 from pathlib import Path
 
-from agentteams.cli import security_gate, toolchain_group
+from agentteams.cli import governance_redirect, security_gate, toolchain_group
 from agentteams.cli.clearance_binding import EXTRA_TEAM_DIRS, canonical_team_dirs, lstat_or_none
 from agentteams.cli.decision_log import _enforce_decision_signing
 from agentteams.cli.effect_classifier import EffectClassifierError, requires_operator_signature
@@ -119,12 +119,17 @@ def governance_team_dir(team_dir: Path) -> Path:
     if root is None:
         return team_dir
     canonical = root / CANONICAL_TEAM_DIR
-    if canonical.resolve() == team_dir.resolve() or not _is_dir_strict(canonical, "canonical team dir"):
+    if not _is_dir_strict(canonical, "canonical team dir"):
         return team_dir
     links = [lstat_or_none(p, "team dir") for p in (root / ".github", canonical)]
     if None in links:  # removed between the two stats
         raise RuntimeError(f"canonical team dir '{canonical}' vanished while it was checked; refusing (fail-closed)")
     if any(stat.S_ISLNK(st.st_mode) for st in links) or not canonical.resolve().is_relative_to(root):
+        return team_dir
+    redirected = governance_redirect.resolve_governance_redirect(root, canonical)
+    if redirected is not None:
+        return redirected
+    if canonical.resolve() == team_dir.resolve():
         return team_dir
     return canonical if _enforce_decision_signing(canonical) else team_dir
 
@@ -162,6 +167,10 @@ def _check_new(team_dir: Path, action: str) -> dict[str, str]:
     security_gate._assert_destructive_action_allowed(team_dir, action=exempt_action, consume=False)
     # #616 over the family too: a retracted HALT on a sibling repository voids this older row as well.
     security_gate._assert_newest_clearance_not_void(team_dir, action=exempt_action, also=(exempt_family,))
+    root = _project_root_of(team_dir)
+    if root is not None:
+        row_digest = (row.get("row_hash") or row.get("text_digest") or "").strip()
+        governance_redirect.assert_not_consumed_elsewhere(root, exempt_action, row_digest)
     return row
 
 
@@ -210,6 +219,9 @@ def _authorize_one(team_dir: Path, repo: str, *, consume: bool, now: datetime,
     if stale is not None:
         raise RuntimeError(f"the newest decision {stale}; the operator re-signs it")
     assert_within_aggregate_cap(team_dir, adding=1, now=now, retiring=lapsed)
+    root = _project_root_of(team_dir)
+    if root is not None:
+        governance_redirect.assert_cross_surface_cap(root, team_dir, now=now, retiring=lapsed)
     if not consume:
         return
     security_gate._assert_destructive_action_allowed(team_dir, action=exempt_action, consume=True)

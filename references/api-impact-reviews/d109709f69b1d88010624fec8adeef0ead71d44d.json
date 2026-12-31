@@ -1,0 +1,8 @@
+{
+  "patch_id": "d109709f69b1d88010624fec8adeef0ead71d44d",
+  "commit": "df8413d7724d2885cf00027fac61aece695ae276",
+  "subject": "feat(governance): implement #493 operator-signed .github/agents governance-dir redirect",
+  "impact": "1 modules added, 10 symbols added",
+  "note": "Reviewed #493 additive governance_redirect module (resolve_governance_redirect, sign_redirect, cross_surface_high_water, assert_cross_surface_cap, assert_not_consumed_elsewhere) wired into s10_exempt_gate.governance_team_dir.",
+  "recorded_at": "2026-12-31T02:42:49Z"
+}

@@ -176,3 +176,15 @@ def test_a_staged_repository_gets_open_pr_not_a_second_stage_fix(dirs: dict[str,
     assert srv.call("request", {"op": "stage-fix", "target": "/repos/other", "rationale": "GHSA-y high"})
     (dirs["run"] / mcp.STAGED_FILE).write_text("not json")
     assert srv.call("request", {"op": "stage-fix", "target": "/repos/app", "rationale": "r"})   # bad index: no hold
+
+
+def test_list_findings_parses_summary_json_larger_than_max_text(dirs: dict[str, Path]) -> None:
+    padding = "x" * 1000
+    findings = [{"kind": "package", "target": "/repos/app", "name": f"pkg-{i}", "version": "1.0.0",
+                 "ecosystem": "npm", "scope": "runtime", "severity": 3, "fix": "1.0.1", "ids": ["GHSA-1"],
+                 "malicious": False, "detail": padding} for i in range(250)]
+    payload = json.dumps({"findings": findings, "feed_errors": []})
+    assert len(payload) > mcp.MAX_TEXT
+    (dirs["run"] / "summary.json").write_text(payload, encoding="utf-8")
+    res = _server(dirs).call("list_findings", {"min_severity": "high"})
+    assert res["total"] == 250 and len(res["findings"]) == 250 and not res["truncated"]

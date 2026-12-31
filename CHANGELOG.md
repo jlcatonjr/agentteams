@@ -6,6 +6,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-12-31
+
+### Added (Operator-Signed Governance-Dir Redirect — #493)
+
+- **Operator-signed `.github/agents/governance-dir-redirect.json` (`agentteams/cli/governance_redirect.py`, `agentteams/cli/s10_exempt_gate.py`, `agentteams/integrity.py`, `#493`):** Implemented the 2026-11-15 redesigned governance-dir redirect verified with Ed25519 against `.github/agents`'s verify-key store (never a brief field):
+  - Redirects `governance_team_dir()` for every surface (including `.github/agents`, `.claude/agents`, `.goose/recipes`, and `--verify-toolchain-group`/`--verify-toolchain-pin`) to a governed protected default team dir when signed; unchanged when absent.
+  - Enforces all 2026-11-15 invariants fail-closed: target brings no new keys (subset + byte-identical to `.github/agents`), cross-surface rollback high-water (`cross_surface_high_water`), cross-surface aggregate exception cap (`assert_cross_surface_cap`), cross-surface single-consumption replay guard (`assert_not_consumed_elsewhere`), and cross-surface HALT union (C-2).
+
+### Added (Guarded `--prune` for Retired Archetypes — #897)
+
+- **Guarded `--prune` pipeline (`agentteams/_prune_guard.py`, `build_team.py`, `#897`):** Hardened `_prune_removed_files` with generation-marker verification (files lacking an agentteams fence/marker are skipped with a warning and never deleted), hand-edited-region dry-run reporting and line preview outside fences, preserved `prunable()` filtering for adopted/bespoke agents, and fail-closed pre-delete timestamped backups via `backup.backup_output_dir(..., reason="prune")` after `@security` C-5 clearance.
+
+### Added (Managed-Repository Merge Authorization Phase 2 — #602)
+
+- **Hardened two-job managed-merge workflow (`agentteams/data/agentteams-managed-merge.yml`, `.github/workflows/agentteams-managed-merge.yml`, `#602`):** Shipped the `agentteams managed merge` workflow (`workflow_dispatch`, per-PR concurrency, `permissions: {}` at top level, `merge` job with `contents: write` + `pull-requests: write`, `dispatch` job with `actions: write`, `persist-credentials: false`, hash-pinned wheel install via `python -I`, `env:` integer PR validation, `--match-head-commit` merge, and `head_sha`-verified post-merge CI dispatch).
+- **Rule 11(d) third named exemption (`agentteams/templates/copilot-instructions.template.md`, `agentteams/fences.py`, `agentteams/budget.py`, `agentteams/agents_md_order.py`, `#602`):** Added template-authoritative `managed_merge_rule` fence documenting `.agentteams/managed-merge-authorization.json` as the constitution's third named Rule 11(d) exemption (no sunset, no cap slot), managed-team-only `@security` PASS (`<= 24h`), cross-repo HALT binding, release-only default-branch exception, Tier 1 orchestrator coordination, and non-required-check behavior on private repos.
+
+### Added (Component-Model Guest Support in `wasm_exec` — #888 / #569 C1–C9)
+
+- **Component-model grant enforcement (`agentteams/wasm_exec.py`, `agentteams/wasm_mcp.py`, `agentteams/data/agentteams-wasm-mcp.py`, `#888`):** Implemented all nine `@security` conditions (C1–C9, `#569`) while keeping `wasm_exec.py` stdlib-only and preserving baseAgent parity mode:
+  - C1/C2/C3: `max-table-elements=10000` in `GRANT_SPEC["extensions"]` (re-pinned `GRANT_SPEC_SHA256`), halved 64 KiB page-aligned `max-memory-size` (refusing `< 131072` bytes), and zero mounts/`src_files` for component grants.
+  - C4/C5: Host-built closed-grammar ASCII WAVE `encode_component_invoke` / `decode_component_invoke` (`run([...])`, byte-for-byte round-trip) and exact 12-element tail `--invoke <wave> -- <abs component>` (no `--argv0`).
+  - C6/C7/C8/C9: Fail-closed stdlib binary component parser (`0x0A` import allowlist + `0x04` nested-component empty-import enforcement), mandatory `os_confinement == "nested"` in `materialize()`, optional `component_probe` checks in `probe()`, updated `docs_src/api-reference/wasm-exec.md`, and `INTENTIONAL_DIFFERENCES["component-grant-mode"]`.
+
+### Fixed (Vulnscan 2026-12-30 Run Remediation: MCP JSON Cap, Exact `Cargo.toml` Pins, Hold Refresh, and Mirror Auth)
+
+- **`mcp.py` `list_findings` truncation & `stage-major` guard (`agentteams/vulnscan/mcp.py`):**
+  - Added `MAX_SUMMARY_JSON_BYTES` (10 MiB) and `_read_json()` so `list_findings` never truncates `summary.json` mid-JSON at `MAX_TEXT` (200 KB).
+  - Clarified `stage_fix_held` preamble (when `major_next` is absent) to forbid both `stage-fix` and `stage-major` when no direct `major-held` rows exist.
+- **`stage-cargo` exact `Cargo.toml` pin detection (`agentteams/vulnscan/cargo_fix.py`):**
+  - Added `exact_pin_problem()` so `annotate()` leaves `Cargo.toml` exact-pinned (`=x.y.z`) dependencies as `plan-only` instead of letting one exact-pinned crate abort `stage-cargo` across other lockfiles.
+- **Post-agent `plan-levels.json` refresh (`agentteams/vulnscan/agent_run.py`, `scripts/vulnscan-remediation/vulnscan-remediate-auto.sh`):**
+  - Refreshed `plan-levels.json` after the agent's final `serve()` pass and before `vulnscan-operator-actions.sh` so newly recorded `retry_guard` holds suppress duplicate `stage-fix` refusals in the same run.
+- **Scan-mirror HTTPS fetch credentials & no-origin skip (`agentteams/vulnscan/scan_mirror.py`):**
+  - `sync_one()` skips local-only repos without an `origin` remote (`status: "skipped"`) and passes `push=True` to `git_proc` when fetching `https://` origins so private HTTPS repos authenticate via the `gh` credential helper.
+
+### Added (Text-Governance Support for Writing Projects — #392 Waves 1 & 2)
+
+- **Adopted roster & declared workstream experts (`agentteams/adopted_agents.py`, `agentteams/_text_governance.py`, `agentteams/templates/copilot-instructions.template.md`, `#392` Item 17):** Rendered `{ADOPTED_AGENT_ROSTER_SECTION}` in `copilot-instructions.md` (`### Adopted Agents`, empty when no agents are adopted) and added optional `workstream_experts` brief key to list existing project agents under Workstream Experts without generating duplicate component expert files.
+- **Voice-governance schema, Markdown ingest & `style-guardian` payload (`agentteams/schemas/project-description.schema.json`, `agentteams/ingest.py`, `agentteams/templates/domain/style-guardian.template.md`, `#392` Items 2–5):** Added strict `voice_governance` schema block (`additionalProperties: false`) + `## Voice Governance` Markdown ingest, conditional `calibration_sources` and `project_style_rules` fences in `style-guardian`, numbered E/A/V deviation-catalog contract (`E > A > V` tie-break, default A-series `A-01`..`A-05` replaced by project catalog when supplied), and enriched report format (`Series counts`, `Severity tally`, `[CODE]`, `Calibration source`).
+- **Selector honesty, `source_repositories` ingest & `quality-auditor` taxonomy hook (`agentteams/analyze.py`, `agentteams/emit.py`, `agentteams/emit_report.py`, `agentteams/cli/adopt_step.py`, `agentteams/templates/domain/quality-auditor.template.md`, `#392` Items 8, 10, 11b):** Recorded `archetype_selection_reasons` and `selection_warnings` (`style-guardian selected without a style payload`) in manifest and `--dry-run --json`, parsed `## Source Repositories` tables into `source_repositories`, and added optional `quality_auditor_taxonomy_ref` extension hook (byte-identical when unset).
+- **Generic bounded-pattern prose-metrics CLI (`agentteams/prose_metrics.py`, `#392` Item 6):** Shipped `python -m agentteams.prose_metrics --glob <pattern> [--config <brief-or-json>] [--json]` for Markdown/HTML prose checks with ReDoS nested-quantifier rejection and threshold exit codes.
+
 ## [1.7.17] - 2026-12-30
 
 ### Added (Phase 4B.1 — Generalized OS Keystore, `--key` / `--run-with-key` CLI & Opt-In Shell RC Advisory)
