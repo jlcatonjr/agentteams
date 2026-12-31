@@ -13,6 +13,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - C4/C5: Host-built closed-grammar ASCII WAVE `encode_component_invoke` / `decode_component_invoke` (`run([...])`, byte-for-byte round-trip) and exact 12-element tail `--invoke <wave> -- <abs component>` (no `--argv0`).
   - C6/C7/C8/C9: Fail-closed stdlib binary component parser (`0x0A` import allowlist + `0x04` nested-component empty-import enforcement), mandatory `os_confinement == "nested"` in `materialize()`, optional `component_probe` checks in `probe()`, updated `docs_src/api-reference/wasm-exec.md`, and `INTENTIONAL_DIFFERENCES["component-grant-mode"]`.
 
+### Fixed (Vulnscan 2026-12-30 Run Remediation: MCP JSON Cap, Exact `Cargo.toml` Pins, Hold Refresh, and Mirror Auth)
+
+- **`mcp.py` `list_findings` truncation & `stage-major` guard (`agentteams/vulnscan/mcp.py`):**
+  - Added `MAX_SUMMARY_JSON_BYTES` (10 MiB) and `_read_json()` so `list_findings` never truncates `summary.json` mid-JSON at `MAX_TEXT` (200 KB).
+  - Clarified `stage_fix_held` preamble (when `major_next` is absent) to forbid both `stage-fix` and `stage-major` when no direct `major-held` rows exist.
+- **`stage-cargo` exact `Cargo.toml` pin detection (`agentteams/vulnscan/cargo_fix.py`):**
+  - Added `exact_pin_problem()` so `annotate()` leaves `Cargo.toml` exact-pinned (`=x.y.z`) dependencies as `plan-only` instead of letting one exact-pinned crate abort `stage-cargo` across other lockfiles.
+- **Post-agent `plan-levels.json` refresh (`agentteams/vulnscan/agent_run.py`, `scripts/vulnscan-remediation/vulnscan-remediate-auto.sh`):**
+  - Refreshed `plan-levels.json` after the agent's final `serve()` pass and before `vulnscan-operator-actions.sh` so newly recorded `retry_guard` holds suppress duplicate `stage-fix` refusals in the same run.
+- **Scan-mirror HTTPS fetch credentials & no-origin skip (`agentteams/vulnscan/scan_mirror.py`):**
+  - `sync_one()` skips local-only repos without an `origin` remote (`status: "skipped"`) and passes `push=True` to `git_proc` when fetching `https://` origins so private HTTPS repos authenticate via the `gh` credential helper.
+
 ### Added (Text-Governance Support for Writing Projects — #392 Waves 1 & 2)
 
 - **Adopted roster & declared workstream experts (`agentteams/adopted_agents.py`, `agentteams/_text_governance.py`, `agentteams/templates/copilot-instructions.template.md`, `#392` Item 17):** Rendered `{ADOPTED_AGENT_ROSTER_SECTION}` in `copilot-instructions.md` (`### Adopted Agents`, empty when no agents are adopted) and added optional `workstream_experts` brief key to list existing project agents under Workstream Experts without generating duplicate component expert files.

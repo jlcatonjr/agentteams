@@ -449,3 +449,32 @@ def test_mirror_cli_status_and_sync(xdg: Path, tmp_path: Path, capsys: pytest.Ca
     synced = json.loads(capsys.readouterr().out)
     assert synced["created"] == 1 and synced["failed"] == 0
     assert synced["results"][0]["sha"] == sha
+
+
+def test_sync_one_skips_no_origin_and_uses_creds_for_https(xdg: Path, tmp_path: Path,
+                                                           monkeypatch: pytest.MonkeyPatch) -> None:
+    from agentteams.vulnscan import executor
+
+    # 1. Local-only repo without an origin remote -> skipped, not failed
+    local_repo = tmp_path / "code" / "local-only"
+    local_repo.mkdir(parents=True)
+    _g(local_repo, "init", "-q", "-b", "main")
+    (local_repo / "README.md").write_text("hi\n", encoding="utf-8")
+    _g(local_repo, "add", "-A")
+    _g(local_repo, "commit", "-q", "-m", "init")
+    res_skip = scan_mirror.sync_one(local_repo, "vulnscan-mirror", enroll_missing=True, fetch=True)
+    assert res_skip["status"] == "skipped" and "no origin remote" in res_skip["detail"]
+
+    # 2. HTTPS origin passes push=True to git_proc on fetch so gh credential helper is enabled
+    _g(local_repo, "remote", "add", "origin", "https://github.com/example/private-repo.git")
+    seen_push: list[bool] = []
+
+    def fake_git_proc(repo: Path, *args: str, push: bool = False, **kw: object) -> subprocess.CompletedProcess:
+        if args and args[0] == "fetch":
+            seen_push.append(push)
+            return subprocess.CompletedProcess(["git", *args], 1, "", "simulated auth check")
+        return subprocess.CompletedProcess(["git", *args], 0, "", "")
+
+    monkeypatch.setattr(executor, "git_proc", fake_git_proc)
+    res_https = scan_mirror.sync_one(local_repo, "vulnscan-mirror", enroll_missing=True, fetch=True)
+    assert seen_push == [True] and res_https["status"] == "failed"
