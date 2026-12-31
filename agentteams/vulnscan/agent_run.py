@@ -906,6 +906,7 @@ def _launch(a: dict[str, Any], tag: str, run_dir: Path, session: str, serve: _Se
             proc.kill()
         rc = proc.wait()
     serve(time.monotonic() + 120)          # requests queued in the final seconds (bounded)
+    executor_guard.write_plan_levels(run_dir)   # refresh stage_fix_held/major_next after the agent's executor pass
     return timed_out, rc
 
 
