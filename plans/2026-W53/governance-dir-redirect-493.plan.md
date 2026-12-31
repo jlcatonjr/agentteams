@@ -3,8 +3,8 @@ type: plan
 date: 2026-12-30
 week: 2026-W53
 topic: Implement #493 operator-signed governance-dir redirect in .github/agents with cross-surface HALT cap rollback and replay guards
-state: open
-outcome:
+state: closed
+outcome: "Implemented agentteams/cli/governance_redirect.py (365th ENFORCEMENT_MODULES entry), wired into s10_exempt_gate.py, re-pinned enforcement-integrity.json via operator handoff, and merged PR #903 into dev (3611b672)."
 supersedes:
 ---
 
