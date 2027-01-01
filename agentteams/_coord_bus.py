@@ -316,7 +316,8 @@ def enqueue_message(
 
     sent = _dt.datetime.now(_dt.timezone.utc)
     # Microseconds lead the suffix, so messages sent within one second sort (and are claimed) in send order.
-    msg_id = f"{sent.strftime('%Y%m%dT%H%M%SZ')}-{sent.microsecond:05x}{uuid.uuid4().hex[:8]}"
+    # Checked before anything is written: an id this short always leaves room for a claim's temporary name.
+    msg_id = _validate_msg_id(f"{sent.strftime('%Y%m%dT%H%M%SZ')}-{sent.microsecond:05x}{uuid.uuid4().hex[:8]}")
     now_iso = coord._utc_now_iso()
     clean_handoff = handoff_id.strip()
     clean_directive = directive_id.strip()
@@ -445,7 +446,7 @@ def claim_specific_message(
     claimed_by_instance: str = "",
 ) -> dict[str, Any] | None:
     """Claim one ``new/`` envelope into ``cur/``. None if gone or unusable (quarantined); any other stop returns it."""
-    from agentteams import _coord_notify, coord
+    from agentteams import _coord_quarantine, coord
 
     if lease_seconds <= 0:
         raise ValueError("lease_seconds must be positive")
@@ -461,6 +462,7 @@ def claim_specific_message(
     except FileNotFoundError:
         return None
     settled = False
+    payload: dict[str, Any] = {}
     try:
         _fsync_dir(dirs["new"])
         _fsync_dir(dirs["cur"])
@@ -471,11 +473,12 @@ def claim_specific_message(
         _coord_identity.stamp_claimed_by(payload, agent=claimed_by_agent, instance_id=claimed_by_instance)
         _write_private_json_atomic(dirs["tmp"], cur_path, payload)
         settled = True
-    except (ValueError, RecursionError) as exc:  # not JSON, nested too deeply, or text that cannot be written back
-        _LOG.warning("quarantined unusable message %s for %s: %s", msg_path.name, clean_team, exc)
-        quarantine_message(bus_dir, team=clean_team, msg_path=cur_path)
+    except (OSError, ValueError, RecursionError) as exc:
+        if not _coord_quarantine.is_unusable(exc):  # a disk error: back to new/ for a retry
+            raise
+        _coord_quarantine.set_aside_unusable(bus_dir, team=clean_team, msg_path=cur_path, payload=payload, error=exc)
         settled = True
-        return _coord_notify.refresh_quietly(bus_dir, (clean_team,))  # None; the caller sees no claim to refresh for
+        return None
     finally:  # anything else, Ctrl-C too: without claimed_at no reclaim would ever return it
         if not settled and os.path.lexists(cur_path): os.replace(cur_path, msg_path)  # noqa: E701
     payload["claimed_path"] = str(cur_path)
@@ -654,7 +657,7 @@ def expire_new_messages(
     encryption: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Move past-``expires_at`` envelopes from ``new/`` to ``dlq/`` and emit ``dlq-bounce`` notifications (P2/P3)."""
-    from agentteams import _coord_backend, coord
+    from agentteams import _coord_backend, _coord_quarantine, coord
 
     clean_team = coord._validate_slug(team, "team")
     dirs = _ensure_maildir(bus_dir / clean_team)
@@ -674,7 +677,15 @@ def expire_new_messages(
             continue
         msg_id = str(payload.get("id") or new_path.stem)
         payload["dlq_reason"] = "ttl-expired"
-        _write_private_json_atomic(dirs["tmp"], new_path, payload)
+        try:
+            _write_private_json_atomic(dirs["tmp"], new_path, payload)
+        except (OSError, ValueError, RecursionError) as exc:
+            if not _coord_quarantine.is_unusable(exc):
+                raise
+            bounce = _coord_quarantine.set_aside_unusable(
+                bus_dir, team=clean_team, msg_path=new_path, payload=payload, error=exc, encryption=encryption)
+            bounced.extend([bounce] if bounce else [])
+            continue
         dest = dirs["dlq"] / new_path.name
         try:
             os.replace(new_path, dest)

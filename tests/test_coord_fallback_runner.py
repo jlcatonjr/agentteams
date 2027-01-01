@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import errno
 import json
 import os
 import select
@@ -546,6 +547,112 @@ def test_an_unusable_message_is_set_aside(
     assert mark is not None and mark["pending"] == 1  # counted after the quarantine
     claimed = _coord_bus.claim_message(daemon.bus, team="alpha")
     assert claimed is not None and claimed["id"] == good and daemon.ids("quarantine") == [bad]
+
+
+def _long_name(daemon: SimpleNamespace, size: int = 250, **over: Any) -> Path:
+    """Send a message and rename its file to *size* characters: readable, but its temporary name is too long."""
+    path = daemon.bus / "alpha" / "new" / f"{daemon.send('other-team', **over)}.json"
+    return path.rename(path.with_name("0" * (size - 5) + ".json"))
+
+
+def _bounces(daemon: SimpleNamespace, team: str = "other-team") -> list[dict[str, Any]]:
+    return [json.loads(p.read_text()) for p in sorted((daemon.bus / team / "new").glob("*.json"))]
+
+
+@pytest.mark.parametrize("size", [242, 255])
+def test_a_message_with_a_too_long_name_is_set_aside(daemon: SimpleNamespace, size: int) -> None:
+    path = _long_name(daemon, size, priority="urgent", subject="weekly")
+    good = daemon.send("other-team")
+    claimed = _coord_bus.claim_message(daemon.bus, team="alpha")
+    assert claimed is not None and claimed["id"] == good
+    assert daemon.ids("quarantine") == [path.stem] and daemon.ids("new") == []
+    (bounce,) = _bounces(daemon)
+    assert bounce["message_type"] == "dlq-bounce" and bounce["from"] == "alpha"
+    assert "weekly" in bounce["subject"] and "`quarantine/`" in bounce["body"] and "too long" in bounce["body"]
+    mark = _coord_notify.read_watermark(daemon.bus, "other-team")
+    assert mark is not None and mark["pending"] == 1
+
+
+def test_the_longest_name_that_fits_is_claimed(daemon: SimpleNamespace) -> None:
+    path = _long_name(daemon, 241)
+    assert _coord_bus.claim_message(daemon.bus, team="alpha") is not None
+    assert daemon.ids("cur") == [path.stem] and daemon.ids("quarantine") == []
+
+
+@pytest.mark.parametrize("code", [errno.ENOSPC, errno.EIO])
+def test_a_disk_error_returns_the_message_without_a_bounce(
+        daemon: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, code: int) -> None:
+    msg = daemon.send("other-team")
+
+    def fail(*_a: Any) -> None:
+        raise OSError(code, os.strerror(code))
+
+    with monkeypatch.context() as patch:
+        patch.setattr(_coord_bus, "_write_private_json_atomic", fail)
+        with pytest.raises(OSError) as caught:
+            _coord_bus.claim_message(daemon.bus, team="alpha")
+    assert caught.value.errno == code
+    assert daemon.ids("new") == [msg] and daemon.ids("quarantine") == [] and _bounces(daemon) == []
+
+
+def test_an_expired_message_with_a_too_long_name_does_not_stop_the_sweep(daemon: SimpleNamespace) -> None:
+    path = _long_name(daemon, expires_at="2020-01-01T00:00:00Z")
+    other = daemon.send("other-team", expires_at="2020-01-01T00:00:00Z")
+    res = _coord_bus.expire_new_messages(daemon.bus, team="alpha")
+    assert res["expired"] == [other] and len(res["bounced"]) == 2
+    assert daemon.ids("quarantine") == [path.stem] and daemon.ids("dlq") == [other]
+
+
+def test_an_over_long_id_is_refused_at_enqueue(daemon: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
+    daemon.send("other-team")
+    before = sorted(daemon.bus.rglob("*"))
+    with monkeypatch.context() as patch:
+        patch.setattr(_coord_bus.uuid, "uuid4", lambda: SimpleNamespace(hex=_LongHex("a" * 200)))
+        with pytest.raises(ValueError, match="msg_id"):
+            daemon.send("other-team", idempotency_key="k")
+    assert [p for p in sorted(daemon.bus.rglob("*")) if p.name != ".idem"] == before
+
+
+class _LongHex(str):
+    def __getitem__(self, _key: Any) -> str:
+        return str(self)
+
+
+@pytest.mark.parametrize("over", [
+    {"body": "\ud83d"},
+    {"body": "\ud83d", "subject": "\ud83d", "correlation_id": "a/b", "from_agent": "../x", "to_agent": [[1]], "id": "x" * 200},
+])
+def test_the_sender_of_an_unusable_message_is_told(daemon: SimpleNamespace, over: dict[str, Any]) -> None:
+    path = daemon.bus / "alpha" / "new" / f"{daemon.send('other-team')}.json"
+    path.write_text(json.dumps({**json.loads(path.read_text()), **over}))
+    assert _coord_bus.claim_specific_message(daemon.bus, team="alpha", msg_path=path) is None
+    (bounce,) = _bounces(daemon)
+    assert bounce["status"] == "blocked" and "UnicodeEncodeError" in bounce["body"]
+
+
+@pytest.mark.parametrize("over", [
+    {"message_type": "dlq-bounce"}, {"is_ack_reply": True}, {"idempotency_key": "ack-reply:m:closed"},
+    {"from": "alpha"}, {"from": "coord-watchdog"}, {"from": "../evil"}, {"from": None}, {"from": [["other-team"]]},
+])
+def test_no_bounce_that_could_loop_or_go_astray(daemon: SimpleNamespace, over: dict[str, Any]) -> None:
+    path = daemon.bus / "alpha" / "new" / f"{daemon.send('other-team')}.json"
+    path.write_text(json.dumps({**json.loads(path.read_text()), "body": "\ud83d", **over}))
+    assert _coord_bus.claim_specific_message(daemon.bus, team="alpha", msg_path=path) is None
+    assert daemon.ids("quarantine") == [path.stem] and daemon.ids("new") == []
+    assert [p.name for p in daemon.bus.iterdir() if not p.name.startswith(".")] == ["alpha"]
+
+
+def test_an_unreadable_message_or_a_failed_bounce_is_only_logged(
+        daemon: SimpleNamespace, caplog: pytest.LogCaptureFixture) -> None:
+    new = daemon.bus / "alpha" / "new"
+    first, second = (new / f"{daemon.send('other-team')}.json" for _ in range(2))
+    first.write_text("{not json")
+    second.write_text(json.dumps({**json.loads(second.read_text()), "body": "\ud83d"}))
+    (daemon.bus / "other-team").write_text("")  # a file where the sender's folder would be
+    for path in (first, second):
+        assert _coord_bus.claim_specific_message(daemon.bus, team="alpha", msg_path=path) is None
+    assert daemon.ids("quarantine") == sorted([first.stem, second.stem])
+    assert "JSONDecodeError" in caplog.text and "dlq-bounce could not be enqueued" in caplog.text
 
 
 def test_an_interrupted_claim_returns_the_message(daemon: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> None:
