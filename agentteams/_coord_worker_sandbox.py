@@ -447,7 +447,12 @@ def sandboxed_worker_context(
     extra_bin_dirs: tuple[str, ...] = EXTRA_BIN_DIRS,
     platform_override: str | None = None,
 ) -> Iterator[tuple[list[str], dict[str, str]]]:
-    """Build OS-sandboxed argv and scrubbed env, pairing Seatbelt ``deny_network`` with a loopback egress proxy."""
+    """Build OS-sandboxed argv and scrubbed env, pairing Seatbelt ``deny_network`` with a loopback egress proxy.
+
+    On Linux the worker keeps the host's network. ``bwrap`` can only remove it whole (``--unshare-net``), and the new
+    namespace has its own loopback, so the worker could reach neither the supervisor's proxy nor the model API. The
+    file, process and environment limits apply on both systems.
+    """
     plat = (platform_override or sys.platform).lower()
     merged_extra = dict(extra_env or {})
     if plat == "darwin":

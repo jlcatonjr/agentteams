@@ -22,7 +22,7 @@ python -m agentteams.coord claim --bus-dir BUS --team TEAM [--encryption-mode of
 python -m agentteams.coord ack --bus-dir BUS --team TEAM --id MSG_ID [--receipt-dir DIR] [--outcome STATUS] [--notify-sender | --no-notify-sender] [--reply-body TEXT] [--encryption-mode off|optional|required] [--allow-unsigned-insecure]
 python -m agentteams.coord verify-authority PATH --workspace ROOT [--team TEAM] [--encryption-mode off|optional|required]
 python -m agentteams.coord hook-check --team TEAM [--dir DIR] [--bus-dir BUS] [--workspace ROOT] [--agent AGENT] [--provider PROVIDER] [--json] [--format text|json|antigravity]
-python -m agentteams.coord dispatch --team TEAM --workspace ROOT [--bus-dir BUS] [--runner-cmd CMD ...] [--execute] [--encryption-mode off|optional|required]
+python -m agentteams.coord dispatch --team TEAM --workspace ROOT [--bus-dir BUS] [--runner-cmd auto|claude] [--execute] [--encryption-mode off|optional|required]
 python -m agentteams.coord reclaim --bus-dir BUS --team TEAM [--max-attempts 3] [--encryption-mode off|optional|required] [--allow-unsigned-insecure]
 python -m agentteams.coord keygen [--team TEAM | --teams-file PATH] [--keyring-dir DIR] [--kem x25519-mlkem768|ml-kem-1024] [--overwrite] [--status]
 python -m agentteams.coord repair --dir DIR [--log-csv CSV]
@@ -172,9 +172,16 @@ changed `seq` or any newer file runs the full `hook-check`, as before. The guard
 resolved when the hook was generated; re-run `--enable-coord` after changing `coordination_dir`. The Antigravity
 `coord_agy_hook` module is unchanged: it registers the active session on every turn, so it always runs.
 
-### `dispatch_next(bus_dir, *, team, workspace_root, runner_cmd=None, dry_run=True, require_directive=True, quarantine_unsigned=True, key=None, msg_path=None, encryption_mode=None, keyring_dir=None)`
+### `dispatch_next(bus_dir, *, team, workspace_root, runner_cmd=None, dry_run=True, require_directive=True, quarantine_unsigned=True, key=None, msg_path=None, encryption_mode=None, keyring_dir=None, max_concurrent=None)`
 
-Peek (when `dry_run=True`) or claim the oldest Maildir `new/` message and optionally invoke `runner_cmd` without `shell=True`; refuses unverified messages fail-closed when `require_directive=True`.
+Peek (when `dry_run=True`) at or process the oldest Maildir `new/` message; refuses unverified messages fail-closed when `require_directive=True`. `runner_cmd` takes one preset name, `["auto"]` or `["claude"]`, never a command line (`ValueError`).
+
+With a runner, the message goes to the same supervised worker as the daemon's
+[`--fallback-runner`](coord-daemon.md): read-only, time-limited, one per team and `max_concurrent` in all (default 2).
+Each start spends one of the directive's `max_uses`. `dispatched` is then true once the worker has started (`pid`), not
+when it has finished: its supervisor later sends the answer to the manager, or gives the message back. A runner needs a
+verified directive even with `require_directive=False` (`--allow-unverified`). When no worker starts, `reason` is
+`runner-unavailable`, `runner-refused`, `runner-error`, `worker-busy` or `concurrency-cap`, and `detail` says more.
 
 ### `main(argv=None)`
 

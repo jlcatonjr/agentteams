@@ -386,16 +386,17 @@ def test_verify_handoff_authority_and_dispatch_fail_closed_and_verified(
     with pytest.raises(ValueError, match="arbitrary commands are refused"):
         coord.dispatch_next(bus_dir, team="managed-team", workspace_root=ws, runner_cmd=["python3", "-c", "pass"], dry_run=False)
 
-    # Hardened preset ("claude") executes inside OS sandbox with scrubbed env
+    # The preset starts the fallback runner's supervised worker
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     fake_claude = bin_dir / "claude"
     fake_claude.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
     fake_claude.chmod(0o755)
     monkeypatch.setenv("PATH", str(bin_dir) + os.pathsep + os.environ.get("PATH", ""))
+    monkeypatch.setattr("agentteams._coord_fallback_runner._start_supervisor", lambda *_a: 4242)
     executed = coord.dispatch_next(bus_dir, team="managed-team", workspace_root=ws, runner_cmd=["claude"], dry_run=False)
     assert executed["dispatched"] is True
-    assert executed["returncode"] == 0
+    assert executed["pid"] == 4242
 
 
 def test_p0_dispatch_quarantines_unverified_without_stranding_in_cur(tmp_path: Path) -> None:
@@ -570,15 +571,17 @@ def test_v141_dispatch_next_exact_target_claim_prevents_toctou(tmp_path: Path, m
     # Ensure A sorts strictly before B
     a_ordered = path_a.parent / "20260101T000000Z-aaaa0001.json"
     b_ordered = path_b.parent / "20260101T000001Z-bbbb0002.json"
-    path_a.rename(a_ordered)
-    path_b.rename(b_ordered)
+    for old, new in ((path_a, a_ordered), (path_b, b_ordered)):
+        new.write_text(json.dumps({**json.loads(old.read_text(encoding="utf-8")), "id": new.stem}), encoding="utf-8")
+        old.unlink()
 
     # Simulate a concurrent worker claiming/removing A right after verify_handoff_authority succeeds
     def _fake_verify(source, workspace_root, *, key=None, reading_team=None):
         assert reading_team == "team-b"
         if a_ordered.exists():
             a_ordered.unlink()
-        return {"authority_tier": "management-directive", "authorized": True, "directive_id": "dir-ok", "reason": "ok"}
+        return {"authority_tier": "management-directive", "authorized": True, "directive_id": "dir-ok", "reason": "ok",
+                "manager_team": "mgr", "managed_team": "team-b", "task_scope": "review-notes", "uses_left": 1}
 
     monkeypatch.setattr(_coord_dispatch, "verify_handoff_authority", _fake_verify)
 
@@ -590,7 +593,7 @@ def test_v141_dispatch_next_exact_target_claim_prevents_toctou(tmp_path: Path, m
     monkeypatch.setenv("PATH", str(bin_dir) + os.pathsep + os.environ.get("PATH", ""))
     res = coord.dispatch_next(bus_dir, team="team-b", workspace_root=ws, runner_cmd=["claude"], dry_run=False)
     assert res["dispatched"] is False
-    assert res["reason"] == "empty"
+    assert res["reason"] == "runner-refused" and "already claimed" in res["detail"]
     # Unverified envelope B must still sit untouched in new/, NEVER claimed!
     assert b_ordered.is_file()
     assert list((bus_dir / "team-b" / "cur").glob("*.json")) == []

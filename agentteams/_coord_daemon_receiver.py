@@ -286,7 +286,8 @@ def sweep_d2_d3_receiver(
             keyring_dir=keyring_dir, reading_team=team,
         )
         if policy["mode2b_sandboxed_branch_worker"] and m2b["eligible"]:
-            auth = m2b.get("authority") if isinstance(m2b.get("authority"), dict) else {}
+            gate1 = m2b.get("authority") or {}
+            auth = gate1.get("authority") or {}  # Gate 1 nests the verified directive's fields
             try:
                 prompt = _coord_mode2b_supervisor.build_mode2b_worker_prompt(
                     msg_id=msg_id, sender=str(envelope.get("from") or ""), team=team,

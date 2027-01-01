@@ -10,7 +10,6 @@ import json
 import logging
 import os
 import shutil
-import subprocess
 import time
 from pathlib import Path
 from typing import Any, Iterator
@@ -396,6 +395,7 @@ def dispatch_next(
     msg_path: Path | None = None,
     encryption_mode: str | None = None,
     keyring_dir: Path | str | None = None,
+    max_concurrent: int | None = None,
 ) -> dict[str, Any]:
     """Verify authority BEFORE claiming the oldest ``new/`` message; quarantine unverified envelopes.
 
@@ -403,20 +403,24 @@ def dispatch_next(
         bus_dir: Maildir bus root directory.
         team: Consumer team slug.
         workspace_root: Target workspace root holding management-directives ledger.
-        runner_cmd: Optional runner argv executed after claim.
+        runner_cmd: One runner preset name (``["auto"]`` or ``["claude"]``). It starts the same supervised worker as
+            ``--fallback-runner``, which answers or gives back the message after this function returns.
         dry_run: Preview without claiming or quarantining when True.
-        require_directive: Require verified management directive before claiming.
+        require_directive: Require verified management directive before claiming. A runner needs one regardless.
         quarantine_unsigned: Quarantine unverified envelopes when True.
         key: Optional explicit HMAC verification key override.
         msg_path: Optional specific ``new/`` envelope path to inspect.
         encryption_mode: Optional encryption mode forwarded to directive verification.
         keyring_dir: Optional keyring root directory override.
+        max_concurrent: Most workers running at once across teams; None means the fallback runner's default.
 
     Returns:
-        Dispatch status dict.
+        Dispatch status dict. With a runner, ``dispatched`` means that the worker started (``pid``); otherwise
+        ``reason`` is ``runner-unavailable``, ``runner-refused``, ``runner-error``, ``worker-busy`` or
+        ``concurrency-cap``, and ``detail`` says more.
 
     Raises:
-        ValueError: If *team* or *encryption_mode* is invalid.
+        ValueError: If *team*, *encryption_mode* or *runner_cmd* is invalid.
     """
     from agentteams import _coord_backend, _coord_bus, _coord_crypto, coord
 
@@ -506,50 +510,64 @@ def dispatch_next(
             "authority": auth,
         }
 
-    from agentteams import _coord_worker_sandbox
-
-    resolved = _coord_worker_sandbox.resolve_hardened_runner(runner_cmd)
-    if resolved is None:
-        return {
-            "dispatched": False,
-            "reason": "runner-unavailable",
-            "message_id": msg_id,
-            "authority": auth,
-            "dry_run": False,
-        }
-    _preset, hardened_argv = resolved
-
-    claimed = backend.claim_specific(head_path)
-    if claimed is None:
-        return {"dispatched": False, "reason": "empty", "dry_run": dry_run}
-    envelope = claimed
-
-    import tempfile
-
-    with tempfile.TemporaryDirectory(prefix="agentteams-dispatch-") as tmp_str:
-        tmp_dir = Path(tmp_str)
-        with _coord_worker_sandbox.sandboxed_worker_context(
-            hardened_argv,
-            workspace_root=workspace_root,
-            tmp_dir=tmp_dir,
-            bus_dir=bus_dir,
-            extra_env={
-                "AGENTTEAMS_COORD_MSG_ID": str(envelope.get("id") or msg_id),
-                "AGENTTEAMS_COORD_HANDOFF_ID": str(envelope.get("handoff_id") or ""),
-                "AGENTTEAMS_COORD_DIRECTIVE_ID": str(envelope.get("directive_id") or ""),
-                "AGENTTEAMS_COORD_SENDER": str(envelope.get("from") or ""),
-                "AGENTTEAMS_COORD_TO_AGENT": str(envelope.get("to_agent") or ""),
-                "AGENTTEAMS_COORD_FROM_AGENT": str(envelope.get("from_agent") or ""),
-            },
-        ) as (sandboxed_argv, env):
-            proc = subprocess.run(sandboxed_argv, cwd=str(workspace_root), env=env, check=False)
     return {
-        "dispatched": True,
-        "returncode": proc.returncode,
-        "message_id": str(envelope.get("id") or msg_id),
+        **_start_runner(
+            bus_dir, team=clean_team, workspace_root=workspace_root, runner_cmd=runner_cmd, msg_path=head_path,
+            envelope=envelope, authority=auth, max_concurrent=max_concurrent, encryption_mode=eff_enc_mode,
+        ),
+        "message_id": msg_id,
         "authority": auth,
         "dry_run": False,
     }
+
+
+#: ``dispatch_next`` reason for each worker start that did not happen.
+_RUNNER_REASONS = {
+    "fallback-refused": "runner-refused",
+    "fallback-worker-busy": "worker-busy",
+    "fallback-concurrency-cap": "concurrency-cap",
+}
+
+
+def _start_runner(
+    bus_dir: Path,
+    *,
+    team: str,
+    workspace_root: Path,
+    runner_cmd: list[str],
+    msg_path: Path,
+    envelope: dict[str, Any],
+    authority: dict[str, Any],
+    max_concurrent: int | None,
+    encryption_mode: str,
+) -> dict[str, Any]:
+    """Start the fallback runner's supervised worker for *envelope*; raise ValueError when *runner_cmd* is not a preset.
+
+    ``--runner`` has no execution path of its own, so the directive's use count, the locks, the time limit, the
+    tool allow-list and the ack or nack are the fallback's.
+    """
+    from agentteams import _coord_fallback_runner as fallback
+
+    if len(runner_cmd) != 1 or runner_cmd[0] not in fallback.FALLBACK_RUNNERS:
+        raise ValueError(
+            f"runner must be one of {', '.join(fallback.FALLBACK_RUNNERS)} "
+            f"(arbitrary commands are refused under Invariant I-2), got {runner_cmd!r}"
+        )
+    program = fallback.resolve_fallback_runner(runner_cmd[0])
+    if program is None:
+        return {"dispatched": False, "reason": "runner-unavailable"}
+    limit = fallback.DEFAULT_FALLBACK_MAX_CONCURRENT if max_concurrent is None else max_concurrent
+    try:
+        (bus_dir / team).mkdir(mode=0o700, exist_ok=True)  # the locks' folder; bus.db alone does not create it
+        row = fallback.spawn_headless_fallback(
+            bus_dir, team=team, workspace_root=workspace_root, msg_path=msg_path, envelope=envelope,
+            authority=authority, program=program, dry_run=False, max_concurrent=limit, encryption_mode=encryption_mode,
+        )
+    except (OSError, ValueError) as exc:  # one bad path or message must not stop the daemon's tick
+        return {"dispatched": False, "reason": "runner-error", "detail": str(exc)}
+    if not row["woken"]:
+        return {"dispatched": False, "reason": _RUNNER_REASONS[row["action"]], "detail": str(row.get("reason") or "")}
+    return {"dispatched": True, "pid": row["pid"], "runner": program}
 
 
 def repair_handoff(coord_dir: Path, *, log_csv: Path | None = None) -> dict[str, Any]:
