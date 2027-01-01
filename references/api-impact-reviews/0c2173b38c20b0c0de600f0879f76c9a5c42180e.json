@@ -1,0 +1,8 @@
+{
+  "patch_id": "0c2173b38c20b0c0de600f0879f76c9a5c42180e",
+  "commit": "13ba2f6da52ccb9859206120ee8cce7e6f75ecb7",
+  "subject": "fix(coord): run --runner through the fallback runner's supervised worker",
+  "impact": "1 symbols changed, 2 cli changed",
+  "note": "Reviewed: dispatch_next gains max_concurrent and returns pid, not returncode; --runner and --runner-cmd take only the auto or claude preset. coord.md, coord-daemon.md, the landing index, the coordination template and CHANGELOG are updated.",
+  "recorded_at": "2027-01-01T21:40:31Z"
+}
