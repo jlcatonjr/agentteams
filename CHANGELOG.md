@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added (`--doctor` Stale WASM Runtime Warning)
+
+- **`--doctor` WASM runtime section (`agentteams/_doctor_wasm.py`, `agentteams/doctor.py`):** WARNs (never FAILs) when the newest wasmtime installed by `--wasm-install` is older than the pinned version, and names the `--wasm-install` command to rerun.
+
 ## [1.8.0] - 2026-12-31
 
 ### Added (Operator-Signed Governance-Dir Redirect — #493)
