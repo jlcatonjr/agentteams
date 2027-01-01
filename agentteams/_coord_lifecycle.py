@@ -242,6 +242,7 @@ def sweep_closed_ack_replies(
             team_roots=team_roots,
             workspace_root=workspace_root,
             keyring_dir=keyring_dir,
+            reading_team=clean_team,
         )
         if not g1.get("authorized"):
             continue

@@ -39,6 +39,25 @@ def _extract_directive_id(source: Path | dict[str, Any]) -> tuple[str, dict[str,
     return did, dict(source)
 
 
+def _team_slug(value: Any) -> str:
+    """Normalize a team name taken from a directive row (or a caller) for comparison."""
+    return str(value or "").strip().lstrip("@").lower()
+
+
+def _party_refusal(directive: dict[str, Any], sender: Any, reading_team: str) -> str | None:
+    """Return why *directive* does not direct *reading_team* in a message from *sender*, else None.
+
+    *sender* is compared as written, as ``_coord_fallback_runner.worker_refusal`` does: only the directive's own team
+    names are normalized.
+    """
+    reader, manager = _team_slug(reading_team), _team_slug(directive.get("manager_team"))
+    if not reader or _team_slug(directive.get("managed_team")) != reader:
+        return "the directive names another managed team"
+    if not manager or sender != manager:
+        return "the sender is not the manager team the directive names"
+    return None
+
+
 def verify_handoff_authority(
     source: Path | dict[str, Any],
     workspace_root: Path,
@@ -46,8 +65,32 @@ def verify_handoff_authority(
     key: str | None = None,
     keyring_dir: Path | str | None = None,
     encryption_mode: str = "off",
+    reading_team: str | None = None,
 ) -> dict[str, Any]:
-    """Verify whether a handoff/envelope carries a valid signed management directive (fail-closed)."""
+    """Verify whether a handoff/envelope carries a valid signed management directive (fail-closed).
+
+    A directive id is not secret, so any sender can attach one to a message for any team. Pass *reading_team* wherever
+    it is known: the directive must then name that team as managed, and the message's ``from`` must be its manager.
+    Without it the result is team-agnostic: it says only that the directive is valid in this workspace, not that it
+    directs the team reading it. ``from`` is authenticated only when the envelope's detached signature was verified;
+    on a plain envelope the sender check stops a relay by another team, not a forged ``from``.
+
+    Args:
+        source: Handoff Markdown path, or a parsed bus envelope.
+        workspace_root: Managed workspace root holding the directives ledger.
+        key: Optional explicit HMAC verification key override.
+        keyring_dir: Optional keyring root directory override.
+        encryption_mode: Resolved encryption mode (``"off"``, ``"optional"`` or ``"required"``).
+        reading_team: Team the message is being read for. None skips the two team checks; an empty name is refused.
+
+    Returns:
+        Dict with ``authorized``, ``authority_tier``, ``directive_id`` and ``reason``; an authorized result also has
+        ``manager_team``, ``managed_team``, ``task_scope`` and ``uses_left``.
+
+    Raises:
+        OSError: If a *source* path cannot be read.
+        ValueError: If a *source* path is not valid UTF-8 text.
+    """
     from agentteams import _coord_crypto
     from agentteams.cli._directive_paths import read_monotonic_directive_rows
     from agentteams.cli.management_directives import (
@@ -141,6 +184,10 @@ def verify_handoff_authority(
     ok, reason = validate_directive(matched, workspace_root, key=key)
     if not ok:
         return refuse(reason)
+    if reading_team is not None:
+        mismatch = _party_refusal(matched, raw_src.get("from"), reading_team)
+        if mismatch is not None:
+            return refuse(mismatch)
     return {
         "authority_tier": "management-directive",
         "authorized": True,
@@ -290,7 +337,7 @@ def hook_check(
             else:
                 src = Path(item["path"])
             v_kwargs: dict[str, Any] = {"encryption_mode": eff_enc_mode} if eff_enc_mode != "off" else {}
-            item["authority"] = verify_handoff_authority(src, workspace_root, **v_kwargs)
+            item["authority"] = verify_handoff_authority(src, workspace_root, reading_team=team, **v_kwargs)
             item["authority_tier"] = item["authority"]["authority_tier"]
 
     if not items:
@@ -423,7 +470,7 @@ def dispatch_next(
     if require_directive and is_unsigned_ack_reply_envelope(envelope):
         return {"dispatched": False, "reason": "ack-reply", "message_id": head_path.stem, "dry_run": dry_run}
     msg_id = str(envelope.get("id") or head_path.stem)
-    verify_kwargs: dict[str, Any] = {"key": key}
+    verify_kwargs: dict[str, Any] = {"key": key, "reading_team": clean_team}
     if keyring_dir is not None:
         verify_kwargs["keyring_dir"] = keyring_dir
     if eff_enc_mode != "off":

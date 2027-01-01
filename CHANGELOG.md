@@ -6,6 +6,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security (Directive Authority Bound to the Reading Team and Sender)
+
+- **A directive for another team, or relayed by a non-manager, is no longer reported as authorized (`agentteams/_coord_dispatch.py`, `agentteams/_coord_router.py`, `agentteams/mcp_servers/coord.py`, `agentteams/coord.py`):** only the daemon's fallback worker checked that a signed management directive names the reading team and that the message comes from its manager team. `verify_handoff_authority` now takes `reading_team` and makes both checks. `hook_check`, `dispatch_next`, the daemon, receiver Gate 1, Mode 2B eligibility and the coord MCP tools pass it. `verify-authority` gains `--team` (default: the workspace's `team_id`) and prints `reading_team`. **Behaviour change:** `dispatch_next` treats such a message as an unverified directive, so it can be quarantined. Calls without `reading_team` are unchanged and documented as team-agnostic.
+
 ## [1.8.0] - 2026-12-31
 
 ### Added (Operator-Signed Governance-Dir Redirect — #493)

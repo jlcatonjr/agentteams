@@ -574,7 +574,8 @@ def test_v141_dispatch_next_exact_target_claim_prevents_toctou(tmp_path: Path, m
     path_b.rename(b_ordered)
 
     # Simulate a concurrent worker claiming/removing A right after verify_handoff_authority succeeds
-    def _fake_verify(source, workspace_root, *, key=None):
+    def _fake_verify(source, workspace_root, *, key=None, reading_team=None):
+        assert reading_team == "team-b"
         if a_ordered.exists():
             a_ordered.unlink()
         return {"authority_tier": "management-directive", "authorized": True, "directive_id": "dir-ok", "reason": "ok"}

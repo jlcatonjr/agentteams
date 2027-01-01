@@ -511,7 +511,7 @@ def _poll_worker(bus_dir: Path, *, team: str, root: Path, candidates: list[tuple
                 auth_kwargs: dict[str, Any] = {"encryption_mode": encryption_mode} if encryption_mode != "off" else {}
                 res = _coord_fallback_runner.spawn_headless_fallback(
                     bus_dir, team=team, workspace_root=root, msg_path=path, envelope=envelope,
-                    authority=_coord_dispatch.verify_handoff_authority(envelope, root, **auth_kwargs),
+                    authority=_coord_dispatch.verify_handoff_authority(envelope, root, reading_team=team, **auth_kwargs),
                     program=program, dry_run=dry_run, max_concurrent=max_concurrent, popen_fn=popen_fn,
                     encryption_mode=encryption_mode)
         except (OSError, TypeError, ValueError) as exc:  # one team's bad path or message must not stop the daemon

@@ -20,7 +20,7 @@ python -m agentteams.coord wait [--path PATH | --dir DIR --team TEAM] [--since-s
 python -m agentteams.coord enqueue --bus-dir BUS --from SENDER --to TARGET --subject SUBJ --body TEXT [--encryption-mode off|optional|required] [--allow-unsigned-insecure]
 python -m agentteams.coord claim --bus-dir BUS --team TEAM [--encryption-mode off|optional|required]
 python -m agentteams.coord ack --bus-dir BUS --team TEAM --id MSG_ID [--receipt-dir DIR] [--outcome STATUS] [--notify-sender | --no-notify-sender] [--reply-body TEXT] [--encryption-mode off|optional|required] [--allow-unsigned-insecure]
-python -m agentteams.coord verify-authority PATH --workspace ROOT [--encryption-mode off|optional|required]
+python -m agentteams.coord verify-authority PATH --workspace ROOT [--team TEAM] [--encryption-mode off|optional|required]
 python -m agentteams.coord hook-check --team TEAM [--dir DIR] [--bus-dir BUS] [--workspace ROOT] [--agent AGENT] [--provider PROVIDER] [--json] [--format text|json|antigravity]
 python -m agentteams.coord dispatch --team TEAM --workspace ROOT [--bus-dir BUS] [--runner-cmd CMD ...] [--execute] [--encryption-mode off|optional|required]
 python -m agentteams.coord reclaim --bus-dir BUS --team TEAM [--max-attempts 3] [--encryption-mode off|optional|required] [--allow-unsigned-insecure]
@@ -135,9 +135,11 @@ the next poll. When every one of those paths registered and the wait watches the
 as a safety net; otherwise it still re-checks every `poll_interval`. Every descriptor and the kqueue are closed after
 each round. Linux and every other platform keep the `poll_interval` poll (operator decision, no inotify).
 
-### `verify_handoff_authority(source, workspace_root, *, key=None, keyring_dir=None, encryption_mode="off")`
+### `verify_handoff_authority(source, workspace_root, *, key=None, keyring_dir=None, encryption_mode="off", reading_team=None)`
 
 Verify whether a handoff file or Maildir envelope carries a valid signed management directive (`directive_id`) against `references/management-directives.log.csv` and `references/authorized-managers.txt` (fail-closed to `tier-6-inert`). The whole ledger's header and hash chain must be intact, and the id must occur exactly once. A verified result also carries `manager_team`, `managed_team`, `task_scope` and `uses_left`.
+
+A directive id is not secret, so any sender can attach one. With `reading_team`, the directive must also name that team as its managed team, and the message's `from` must be its manager team; otherwise the result is `authorized: False` with the reason. `hook_check`, `dispatch_next`, the daemon, the receiver gates and the `agentteams-coord` MCP tools always pass it. Without it the result is team-agnostic: the directive is valid in this workspace, which does not mean it directs the team reading it. The `verify-authority` command uses `--team`, else the `team_id` found in `--workspace`, and prints the team it checked as `reading_team` (`null` when it found none, so the result is team-agnostic). On an envelope without a verified signature, `from` itself is not authenticated.
 
 ### `hook_check(coord_dir, *, team, bus_dir=None, workspace_root=None, agent=None, provider="", record_seen=False, encryption_mode=None)`
 

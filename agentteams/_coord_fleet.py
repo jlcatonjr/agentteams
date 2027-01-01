@@ -377,6 +377,9 @@ def build_coord_parser(default_bus_dir: Path, statuses: tuple[str, ...]) -> argp
     p_va = sub.add_parser("verify-authority", help="Verify whether a handoff carries a signed management directive")
     p_va.add_argument("path", type=Path, help="Path to handoff Markdown or Maildir JSON file")
     p_va.add_argument("--workspace", required=True, type=Path, help="Managed workspace root")
+    p_va.add_argument("--team", default=None,
+                      help="Team reading the handoff (auto-discovered from --workspace if omitted); the directive must "
+                           "name it as managed and come from its manager. Unchecked when no team is found")
 
     p_hc = sub.add_parser("hook-check", help="Passive turn-boundary inbox check (0 output when empty)")
     p_hc.add_argument("--team", default=None, help="Recipient team_id (auto-discovered from --workspace if omitted)")

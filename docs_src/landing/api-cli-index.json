@@ -6508,7 +6508,7 @@
         },
         {
           "name": "verify_handoff_authority",
-          "signature": "verify_handoff_authority(source, workspace_root, *, key=None, keyring_dir=None, encryption_mode=\"off\")",
+          "signature": "verify_handoff_authority(source, workspace_root, *, key=None, keyring_dir=None, encryption_mode=\"off\", reading_team=None)",
           "kind": "function",
           "summary": "Verify whether a handoff file or Maildir envelope carries a valid signed management directive (directive_id) against references/management-directives.log.csv and references/authorized-managers.txt (fail-closed to tier-6-inert). The whole ledger's header and ha",
           "doc_href": "./api-reference/coord/",

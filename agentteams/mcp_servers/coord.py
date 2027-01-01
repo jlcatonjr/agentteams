@@ -203,10 +203,10 @@ def _validate_pointer_args(artifact_path: Any, artifact_sha256: Any) -> tuple[st
     return ap, ah
 
 
-def _verify_authority(envelope: dict[str, Any], root: Path | None, *, encryption_mode: str = "off") -> dict[str, Any]:
+def _verify_authority(envelope: dict[str, Any], root: Path | None, *, team: str, encryption_mode: str = "off") -> dict[str, Any]:
     if root is not None:
         try:
-            res = _coord_dispatch.verify_handoff_authority(envelope, root, encryption_mode=encryption_mode)
+            res = _coord_dispatch.verify_handoff_authority(envelope, root, encryption_mode=encryption_mode, reading_team=team)
             if isinstance(res, dict) and res.get("authorized") is True:
                 return res
             if isinstance(res, dict):
@@ -441,7 +441,7 @@ def _dispatch_inner(
             if agent_filter is not None and to_agent and to_agent != agent_filter:
                 continue
             from_agent = str(env.get("from_agent") or "").strip()
-            auth = _verify_authority(env, team_root, encryption_mode=cfg.encryption_mode) if do_verify else {
+            auth = _verify_authority(env, team_root, team=team, encryption_mode=cfg.encryption_mode) if do_verify else {
                 "authority_tier": "tier-6-inert",
                 "authorized": False,
                 "directive_id": str(env.get("directive_id") or ""),
@@ -618,7 +618,7 @@ def _dispatch_inner(
                 )
             except (OSError, ValueError, RuntimeError) as exc:
                 raise ToolError(str(exc)) from None
-        auth = _verify_authority(claimed, _root_for_team(root, cfg, team), encryption_mode=cfg.encryption_mode)
+        auth = _verify_authority(claimed, _root_for_team(root, cfg, team), team=team, encryption_mode=cfg.encryption_mode)
         return {
             "claimed": True, "team": team, "agent": active_agent, "instance_id": cfg.instance_id,
             "message": _sanitize_envelope_for_client(claimed, auth),
@@ -802,7 +802,7 @@ def _dispatch_inner(
             env = None
         if env is None:
             raise ToolError(f"message {msg_id!r} not found in {bucket}/")
-        return _verify_authority(env, _root_for_team(root, cfg, team), encryption_mode=cfg.encryption_mode)
+        return _verify_authority(env, _root_for_team(root, cfg, team), team=team, encryption_mode=cfg.encryption_mode)
 
     if name == "coord_read_pointer":
         return _read_peer_pointer(

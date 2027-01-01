@@ -752,7 +752,7 @@ def evaluate_d3_gates(
 
     # Gate 1: Unconditional crypto auth
     g1 = _coord_router.verify_gate1_crypto_auth(
-        envelope, team_roots=team_roots, workspace_root=workspace_root, keyring_dir=keyring_dir
+        envelope, team_roots=team_roots, workspace_root=workspace_root, keyring_dir=keyring_dir, reading_team=team
     )
     if not g1["authorized"]:
         return {"allowed": False, "gate": 1, "reason": g1["reason"]}
