@@ -29,7 +29,9 @@ migrate_inline_logs(adjacent_repos_md, refs_dir)
 
 from __future__ import annotations
 
+import argparse
 import csv
+import json
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -103,6 +105,25 @@ AGENTTEAMS_REMEDIATION_HEADERS: list[str] = [
     "resolved_date",
     "resolved_evidence",
 ]
+#: Pre-2026-07-30 6-column header upgraded by :func:`migrate_remediation_log`.
+LEGACY_REMEDIATION_HEADERS: list[str] = [
+    "date",
+    "source_repo",
+    "category",
+    "summary",
+    "proposed_touch_points",
+    "status",
+]
+#: Surface subdirectories checked alongside repo-root ``references/`` for remediation logs.
+_REMEDIATION_SURFACE_DIRS: tuple[str, ...] = (
+    ".github/agents",
+    ".claude/agents",
+    ".goose/recipes",
+    ".codex/agents",
+    ".grok/agents",
+    ".agents/agents",
+    ".agentteams/canonical",
+)
 #: Escalation ledger columns. `resolution_mode` ∈ {self-resolved, user-forwarded};
 #: `needs_user_review` ∈ {yes, no} drives the session-close post-implementation review report.
 ESCALATION_LOG_HEADERS: list[str] = [
@@ -530,3 +551,172 @@ def _append_csv_rows(path: Path, headers: list[str], rows: list[list[str]]) -> N
         [dict(zip(headers, row_tuple)) for row_tuple in existing_ordered],
         headers,
     )
+
+
+# ---------------------------------------------------------------------------
+# Public: migrate_remediation_log (6-column -> 8-column upgrade)
+# ---------------------------------------------------------------------------
+
+@dataclass
+class RemediationMigrationResult:
+    """Result of a :func:`migrate_remediation_log` run."""
+
+    checked: list[str] = field(default_factory=list)
+    upgraded: list[str] = field(default_factory=list)
+    already_current: list[str] = field(default_factory=list)
+    rows_migrated: int = 0
+    dry_run: bool = False
+    errors: list[str] = field(default_factory=list)
+
+    @property
+    def success(self) -> bool:
+        """Return True when no validation or I/O errors occurred."""
+        return not self.errors
+
+
+def _discover_remediation_logs(project_root: Path) -> tuple[list[Path], list[str]]:
+    """Locate repo-root and surface remediation log CSVs under *project_root* (refusing symlinks)."""
+    found: list[Path] = []
+    seen: set[Path] = set()
+    errors: list[str] = []
+    if project_root.is_symlink():
+        return [], [f"refusing symlinked project root: {project_root}"]
+
+    base_dirs = [project_root, *(project_root / rel for rel in _REMEDIATION_SURFACE_DIRS)]
+    for base in base_dirs:
+        if base.is_symlink():
+            errors.append(f"refusing symlinked directory: {base}")
+            continue
+        refs_dir = base / "references"
+        if refs_dir.is_symlink():
+            errors.append(f"refusing symlinked references directory: {refs_dir}")
+            continue
+        csv_path = refs_dir / AGENTTEAMS_REMEDIATION_CSV
+        if csv_path.is_symlink():
+            errors.append(f"refusing symlinked remediation log: {csv_path}")
+            continue
+        if not csv_path.exists():
+            continue
+        if not csv_path.is_file():
+            errors.append(f"remediation log is not a regular file: {csv_path}")
+            continue
+        resolved = csv_path.resolve()
+        if resolved not in seen:
+            seen.add(resolved)
+            found.append(csv_path)
+    return found, errors
+
+
+def _parse_remediation_csv(path: Path) -> tuple[list[str], list[list[str]]]:
+    """Read and strictly parse a remediation log CSV using Python's ``csv`` module."""
+    raw = path.read_bytes()
+    if b"\x00" in raw:
+        raise ValueError(f"{path}: NUL byte detected in CSV")
+    text = raw.decode("utf-8")
+    rows = list(csv.reader(text.splitlines(keepends=True)))
+    if not rows or not rows[0]:
+        raise ValueError(f"{path}: empty remediation log (missing header)")
+    return rows[0], rows[1:]
+
+
+def migrate_remediation_log(project_root: Path, *, dry_run: bool = False) -> RemediationMigrationResult:
+    """Upgrade legacy 6-column ``agentteams-remediation-log.csv`` files to the canonical 8-column schema.
+
+    Scans repo-root ``references/agentteams-remediation-log.csv`` and existing per-surface
+    ``<surface>/references/agentteams-remediation-log.csv`` files under *project_root*.
+    Validates every discovered file before mutating disk so malformed rows or unknown
+    headers fail closed with zero partial writes.
+    """
+    result = RemediationMigrationResult(dry_run=dry_run)
+    logs, disc_errors = _discover_remediation_logs(project_root)
+    if disc_errors:
+        result.errors.extend(disc_errors)
+        return result
+
+    pending: list[tuple[Path, list[dict[str, str]]]] = []
+    for path in logs:
+        result.checked.append(str(path))
+        try:
+            header, data_rows = _parse_remediation_csv(path)
+        except (OSError, UnicodeDecodeError, csv.Error, ValueError) as exc:
+            result.errors.append(str(exc))
+            continue
+
+        if header == AGENTTEAMS_REMEDIATION_HEADERS:
+            bad = [
+                f"line {idx}: expected {len(AGENTTEAMS_REMEDIATION_HEADERS)} columns, got {len(row)}"
+                for idx, row in enumerate(data_rows, start=2)
+                if row and len(row) != len(AGENTTEAMS_REMEDIATION_HEADERS)
+            ]
+            if bad:
+                result.errors.append(f"{path}: " + "; ".join(bad))
+            else:
+                result.already_current.append(str(path))
+            continue
+
+        if header == LEGACY_REMEDIATION_HEADERS:
+            upgraded_rows: list[dict[str, str]] = []
+            bad = []
+            for idx, row in enumerate(data_rows, start=2):
+                if not row:
+                    continue
+                if len(row) != len(LEGACY_REMEDIATION_HEADERS):
+                    bad.append(
+                        f"line {idx}: expected {len(LEGACY_REMEDIATION_HEADERS)} columns, got {len(row)}"
+                    )
+                else:
+                    upgraded_rows.append(dict(zip(AGENTTEAMS_REMEDIATION_HEADERS, [*row, "", ""])))
+            if bad:
+                result.errors.append(f"{path}: " + "; ".join(bad))
+            else:
+                pending.append((path, upgraded_rows))
+            continue
+
+        result.errors.append(
+            f"{path}: unrecognized header {header!r} (expected 6-column legacy or 8-column canonical header)"
+        )
+
+    if result.errors:
+        return result
+
+    for path, upgraded_rows in pending:
+        if not dry_run:
+            atomic_rewrite_csv_rows(path, upgraded_rows, AGENTTEAMS_REMEDIATION_HEADERS)
+        result.upgraded.append(str(path))
+        result.rows_migrated += len(upgraded_rows)
+    return result
+
+
+def run_migrate_remediation_log(args: argparse.Namespace) -> int:
+    """CLI entrypoint for ``agentteams --migrate-remediation-log [--project DIR] [--dry-run] [--json]``."""
+    import sys
+
+    project_dir = Path(getattr(args, "project", None) or ".").resolve()
+    dry_run = bool(getattr(args, "dry_run", False))
+    as_json = bool(getattr(args, "json_output", False))
+    res = migrate_remediation_log(project_dir, dry_run=dry_run)
+    if as_json:
+        print(json.dumps({
+            "success": res.success,
+            "dry_run": res.dry_run,
+            "checked": res.checked,
+            "upgraded": res.upgraded,
+            "already_current": res.already_current,
+            "rows_migrated": res.rows_migrated,
+            "errors": res.errors,
+        }, indent=2))
+        return 0 if res.success else 1
+
+    if not res.success:
+        for err in res.errors:
+            print(f"Error: {err}", file=sys.stderr)
+        return 1
+    if not res.checked:
+        print(f"No {AGENTTEAMS_REMEDIATION_CSV} found under {project_dir}.")
+        return 0
+    verb = "Would upgrade" if dry_run else "Upgraded"
+    for p in res.upgraded:
+        print(f"  ✓  {verb} {p} to 8-column schema ({res.rows_migrated} row(s) across upgraded file(s))")
+    for p in res.already_current:
+        print(f"  ✓  Already 8-column: {p}")
+    return 0

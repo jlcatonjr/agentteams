@@ -25,14 +25,27 @@ roster that differs; here the description wins on every key it sets.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import re
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-#: The roster keys a stub can carry. Only ``selected_archetypes`` is applied; the rest are reported.
-ROSTER_FIELDS: tuple[str, ...] = ("selected_archetypes", "governance_agents", "write_policy", "retrieval_integration")
+#: The roster and security-sensitive keys a stub or layer-1 descriptor can carry.
+#: Only ``selected_archetypes`` is applied when absent from the brief; the security-sensitive keys are reported, never applied.
+ROSTER_FIELDS: tuple[str, ...] = (
+    "selected_archetypes",
+    "governance_agents",
+    "write_policy",
+    "retrieval_integration",
+    "privilege_profile",
+)
+#: Security-sensitive keys that a secondary descriptor layer may never silently widen, drop, or override.
+SECURITY_ROSTER_FIELDS: tuple[str, ...] = ROSTER_FIELDS[1:]
+#: Provenance metadata key stamped on unidirectional derived ``_build-description.json`` projections.
+PROVENANCE_KEY = "_provenance"
 
 #: Archetypes ``analyze.build_manifest`` force-appends from a capability (retrieval, research verification, the
 #: updater, vulnscan). Turning the capability off removes them, which is not a roster loss.
@@ -103,12 +116,138 @@ def _read(path: Path) -> dict[str, Any] | None:
     return doc if isinstance(doc, dict) else None
 
 
+def _layer1_root(project: str | None, output: str | None, description: str | None, stub_path: Path | None) -> Path | None:
+    """Resolve the project root searched for ``.rt-descriptor-*.json`` layer-1 union files."""
+    if project:
+        return Path(project).resolve()
+    if stub_path is not None:
+        return stub_path.parent.parent.parent if stub_path.parent.name == "agents" else stub_path.parent
+    if output:
+        out_p = Path(output).resolve()
+        if out_p.name == "agents":
+            return out_p.parent.parent
+        return out_p
+    if description:
+        desc_p = Path(description).resolve()
+        return desc_p.parent.parent if desc_p.parent.name == ".agentteams" else desc_p.parent
+    return None
+
+
+def layer1_descriptor_files(project_root: Path | None) -> list[Path]:
+    """Return sorted non-symlink ``.rt-descriptor-*.json`` files under *project_root* and ``.agentteams/``."""
+    if project_root is None:
+        return []
+    found: list[Path] = []
+    seen: set[Path] = set()
+    for base in (project_root, project_root / ".agentteams"):
+        if base.is_symlink() or not base.is_dir():
+            continue
+        for cand in sorted(base.glob(".rt-descriptor-*.json")):
+            if cand.is_symlink() or not cand.is_file():
+                continue
+            resolved = cand.resolve()
+            if resolved not in seen:
+                seen.add(resolved)
+                found.append(cand)
+    return found
+
+
+def read_layer1_archetypes(project_root: Path | None) -> tuple[list[str], list[str]]:
+    """Collect validated ``selected_archetypes`` and security-key warnings from ``.rt-descriptor-*.json``."""
+    archetypes: list[str] = []
+    seen: set[str] = set()
+    warnings: list[str] = []
+    for path in layer1_descriptor_files(project_root):
+        doc = _read(path)
+        if doc is None:
+            warnings.append(f"[WARN] {path} could not be parsed as JSON; ignored.")
+            continue
+        roster = doc.get("selected_archetypes")
+        if isinstance(roster, list) and roster:
+            if not all(map(_known_archetype, roster)):
+                warnings.append(f"[WARN] {path} lists selected_archetypes that are not known archetypes; not applied.")
+            else:
+                for slug in roster:
+                    if slug not in seen:
+                        seen.add(slug)
+                        archetypes.append(slug)
+        unapplied = [k for k in SECURITY_ROSTER_FIELDS if doc.get(k) not in (None, [], {})]
+        if unapplied:
+            warnings.append(
+                f"[WARN] {path} sets {', '.join(unapplied)}, which are security-sensitive keys; not applied."
+            )
+    return archetypes, warnings
+
+
+def is_derived_projection(doc: Mapping[str, Any] | None) -> bool:
+    """Return True when *doc* carries valid unidirectional derived-projection provenance metadata."""
+    if not isinstance(doc, Mapping):
+        return False
+    prov = doc.get(PROVENANCE_KEY)
+    if not isinstance(prov, Mapping):
+        return False
+    src = str(prov.get("source") or "").strip()
+    role = str(prov.get("role") or "").strip()
+    return src in ("brief.json", ".agentteams/brief.json") and (
+        role == "derived-projection" or prov.get("read_only") is True
+    )
+
+
+def layer1_matches_stub(project_root: Path | None, stub_archetypes: object) -> bool:
+    """Return True when *stub_archetypes* matches the validated ``.rt-descriptor-*.json`` layer-1 union."""
+    if not isinstance(stub_archetypes, list) or not stub_archetypes:
+        return False
+    l1, _ = read_layer1_archetypes(project_root)
+    return bool(l1) and list(stub_archetypes) == l1
+
+
+def build_derived_stub_projection(
+    brief: Mapping[str, Any],
+    *,
+    layer1_archetypes: list[str] | None = None,
+    source: str = "brief.json",
+) -> dict[str, Any]:
+    """Build a read-only derived ``_build-description.json`` projection from *brief* + optional layer-1 union."""
+    projected = dict(brief)
+    if "selected_archetypes" not in projected and layer1_archetypes:
+        valid = [s for s in layer1_archetypes if _known_archetype(s)]
+        if valid:
+            projected["selected_archetypes"] = list(dict.fromkeys(valid))
+    digest = hashlib.sha256(
+        json.dumps(brief, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    ).hexdigest()
+    projected[PROVENANCE_KEY] = {
+        "source": source,
+        "role": "derived-projection",
+        "read_only": True,
+        "brief_sha256": digest,
+        "layer1_union": bool(layer1_archetypes),
+    }
+    return projected
+
+
+def _warn_unapplied_security_keys(description: Mapping[str, Any], stub: Mapping[str, Any], path: Path) -> None:
+    """Report security-sensitive keys in *stub* that differ from or are absent in *description*; never apply them."""
+    unapplied = [
+        k for k in SECURITY_ROSTER_FIELDS
+        if stub.get(k) not in (None, [], {}) and (k not in description or stub.get(k) != description.get(k))
+    ]
+    if unapplied:
+        print(
+            f"[WARN] {path} sets {', '.join(unapplied)}, which the description lacks or overrides; "
+            f"not applied. Add them to the description if they are still wanted.",
+            file=sys.stderr,
+        )
+
+
 def apply_stub_roster(description: dict[str, Any], args: argparse.Namespace) -> None:
-    """Copy the stub's ``selected_archetypes`` into a description that has none; report other missing roster keys.
+    """Copy the stub's and layer-1 ``selected_archetypes`` into a description that has none; report security keys.
 
     Only ``--update`` and ``--check`` runs take the stub's roster (@adversarial): a fresh render into a repo with a
     leftover stub keeps keyword selection. A roster with an item that is not a known archetype slug (a string with a
-    ``templates/domain/<slug>.template.md``) is treated as unreadable (@security).
+    ``templates/domain/<slug>.template.md``) is treated as unreadable (@security). Security-sensitive keys
+    (``governance_agents``, ``write_policy``, ``retrieval_integration``, ``privilege_profile``) are reported and
+    never applied or overridden.
 
     Records what it found on ``args`` for :func:`refuse_roster_shrink`: ``"own"`` (the description sets a roster),
     ``"injected"``, ``"none"`` (no stub, a stub with no roster, or not an update) or ``"unreadable"`` (a stub that
@@ -127,10 +266,19 @@ def apply_stub_roster(description: dict[str, Any], args: argparse.Namespace) -> 
     if not (getattr(args, "update", False) or getattr(args, "check", False)):
         setattr(args, _STATE_ATTR, ("none", None))
         return
-    path = stub_for(getattr(args, "project", None), getattr(args, "output", None), getattr(args, "description", None))
+    proj_arg = getattr(args, "project", None)
+    out_arg = getattr(args, "output", None)
+    desc_arg = getattr(args, "description", None)
+    path = stub_for(proj_arg, out_arg, desc_arg)
     stub = _read(path) if path else None
+    l1_root = _layer1_root(proj_arg, out_arg, desc_arg, path)
+    l1_archetypes, l1_warnings = read_layer1_archetypes(l1_root)
+    for w in l1_warnings:
+        print(w, file=sys.stderr)
+
     has_own = "selected_archetypes" in description
     state = "own" if has_own else ("none" if path is None else ("unreadable" if stub is None else "none"))
+    combined: list[str] = []
     if stub is not None:
         roster = stub.get("selected_archetypes")
         if not has_own and isinstance(roster, list) and roster and not all(map(_known_archetype, roster)):
@@ -138,13 +286,17 @@ def apply_stub_roster(description: dict[str, Any], args: argparse.Namespace) -> 
             print(f"[WARN] {path} lists selected_archetypes that are not known archetypes; not applied.",
                   file=sys.stderr)
         elif not has_own and isinstance(roster, list) and roster:
-            description["selected_archetypes"] = list(roster)
-            state = "injected"
-            print(f"  Roster: {len(roster)} selected_archetypes from {path} (the description has none)")
-        unapplied = [k for k in ROSTER_FIELDS[1:] if k not in description and stub.get(k) not in (None, [], {})]
-        if unapplied:
-            print(f"[WARN] {path} sets {', '.join(unapplied)}, which the description lacks; not applied. Add them to "
-                  f"the description if they are still wanted.", file=sys.stderr)
+            combined.extend(roster)
+        _warn_unapplied_security_keys(description, stub, path)
+    if not has_own and state != "unreadable" and l1_archetypes:
+        for slug in l1_archetypes:
+            if slug not in combined:
+                combined.append(slug)
+    if not has_own and state != "unreadable" and combined:
+        description["selected_archetypes"] = combined
+        state = "injected"
+        src_label = str(path) if path else "layer-1 .rt-descriptor-*.json"
+        print(f"  Roster: {len(combined)} selected_archetypes from {src_label} (the description has none)")
     setattr(args, _STATE_ATTR, (state, path))
 
 

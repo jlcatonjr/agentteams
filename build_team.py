@@ -212,9 +212,17 @@ def _check_dual_descriptor(args: argparse.Namespace) -> None:
     except (OSError, _json.JSONDecodeError):
         return
 
+    from agentteams import descriptor_union
+
+    brief_root = desc_path.parent.parent if desc_path.parent.name == ".agentteams" else desc_path.parent
     diverging: list[str] = []
     for field in _DUAL_DESCRIPTOR_FIELDS:
         if primary.get(field) != sibling_doc.get(field):
+            if field == "selected_archetypes" and "selected_archetypes" not in primary:
+                if descriptor_union.is_derived_projection(sibling_doc) or descriptor_union.layer1_matches_stub(
+                    brief_root, sibling_doc.get("selected_archetypes")
+                ):
+                    continue
             diverging.append(field)
     if not diverging:
         return

@@ -106,6 +106,35 @@ Migrate inline markdown log tables from `adjacent-repos.md` into external CSV fi
 
 ---
 
+### `migrate_remediation_log(project_root, *, dry_run=False)`
+
+> *Source: `agentteams/liaison_logs.py`*
+
+Upgrade legacy 6-column `agentteams-remediation-log.csv` files (`date,source_repo,category,summary,proposed_touch_points,status`) under `project_root` (repo-root `references/` and per-surface `references/`) to the canonical 8-column `AGENTTEAMS_REMEDIATION_HEADERS` schema.
+
+**Args:**
+
+- `project_root` (`Path`) — Project root directory
+- `dry_run` (`bool`) — Preview upgrades without writing disk
+
+**Returns:** `RemediationMigrationResult` — Checked/upgraded/already-current paths, migrated row count, and any validation errors.
+
+**Behavior:**
+
+- Preserves quoted commas and multiline fields via Python's `csv` module and `atomic_rewrite_csv_rows`
+- Idempotent on already-8-column files
+- Fails closed (zero mutations across all files) on symlinks, empty files, unrecognized headers, or malformed row widths
+
+---
+
+### `run_migrate_remediation_log(args)`
+
+> *Source: `agentteams/liaison_logs.py`*
+
+CLI runner backing `agentteams --migrate-remediation-log [--project DIR] [--dry-run] [--json]`. Returns exit code `0` on success or `1` on validation/I/O errors.
+
+---
+
 ## Typical Usage
 
 ```python

@@ -213,3 +213,63 @@ def test_the_dual_descriptor_advisory_reports_a_roster_divergence(tmp_path, caps
                                                          output=str(ws)))
     err = capsys.readouterr().err
     assert "Dual descriptor detected" in err and "selected_archetypes" in err
+
+
+def test_privilege_profile_and_security_keys_are_never_applied_or_overridden(tmp_path, capsys):
+    ws = _project(tmp_path, stub={
+        "selected_archetypes": STUB_ROSTER,
+        "write_policy": "open",
+        "governance_agents": ["security"],
+        "retrieval_integration": {"x": 1},
+        "privilege_profile": "cooperative",
+    })
+    desc = {**json.loads(BRIEF.read_text(encoding="utf-8")), "privilege_profile": "confined"}
+    du.apply_stub_roster(desc, _ns(ws))
+    assert desc["privilege_profile"] == "confined"
+    for key in ("write_policy", "governance_agents", "retrieval_integration"):
+        assert key not in desc, key
+    err = capsys.readouterr().err
+    for key in ("write_policy", "governance_agents", "retrieval_integration", "privilege_profile"):
+        assert key in err
+    assert "not applied" in err
+
+
+def test_layer1_rt_descriptor_union_preserves_archetypes_and_blocks_security_keys(tmp_path, capsys):
+    ws = _project(tmp_path, brief=json.loads(BRIEF.read_text(encoding="utf-8")))
+    (ws / ".rt-descriptor-scholarly.json").write_text(json.dumps({
+        "selected_archetypes": ["reference-manager", "visual-designer"],
+        "privilege_profile": "cooperative",
+        "write_policy": "open",
+    }), encoding="utf-8")
+    desc = json.loads(BRIEF.read_text(encoding="utf-8"))
+    du.apply_stub_roster(desc, _ns(ws))
+    assert desc["selected_archetypes"] == ["reference-manager", "visual-designer"]
+    assert "privilege_profile" not in desc
+    assert "write_policy" not in desc
+    err = capsys.readouterr().err
+    assert "security-sensitive keys; not applied" in err
+
+
+def test_derived_projection_and_layer1_union_suppress_false_dual_descriptor_warning(tmp_path, capsys):
+    import build_team
+
+    doc = json.loads(BRIEF.read_text(encoding="utf-8"))
+    derived = du.build_derived_stub_projection(doc, layer1_archetypes=STUB_ROSTER)
+    ws = _project(tmp_path, brief=doc, stub=derived)
+    build_team._check_dual_descriptor(argparse.Namespace(
+        self_update=False, description=str(ws / "brief.json"), output=str(ws / ".github" / "agents")
+    ))
+    assert "Dual descriptor detected" not in capsys.readouterr().err
+
+    # Also silent when unstamped stub matches .rt-descriptor-*.json layer-1 union
+    ws2 = _project(tmp_path / "l1", brief=doc, stub={
+        **{k: doc.get(k) for k in build_team._DUAL_DESCRIPTOR_FIELDS[:4]},
+        "selected_archetypes": STUB_ROSTER,
+    })
+    (ws2 / ".rt-descriptor-scholarly.json").write_text(
+        json.dumps({"selected_archetypes": STUB_ROSTER}), encoding="utf-8"
+    )
+    build_team._check_dual_descriptor(argparse.Namespace(
+        self_update=False, description=str(ws2 / "brief.json"), output=str(ws2 / ".github" / "agents")
+    ))
+    assert "Dual descriptor detected" not in capsys.readouterr().err

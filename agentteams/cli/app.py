@@ -285,6 +285,13 @@ def _main_dispatch(
     # argv never includes --fleet, so there is no recursion.
     # -----------------------------------------------------------------------
     if getattr(args, "fleet", None) is not None:
+        if getattr(args, "fleet_migrate_snapshots", False):
+            from agentteams._fleet_snapshot import run_fleet_migrate_snapshots
+            return run_fleet_migrate_snapshots(
+                Path(args.fleet).resolve(),
+                dry_run=bool(getattr(args, "dry_run", False)) or not bool(getattr(args, "yes", False)),
+                as_json=bool(getattr(args, "json_output", False)),
+            )
         from agentteams import fleet as _fleet
         return _fleet.run_fleet(args, parser)
 
@@ -644,6 +651,11 @@ def _main_dispatch(
     # after --self so the self team's agents dir is already resolved into --output.
     if getattr(args, "migrate_decision_log", False):
         return _run_migrate_decision_log(args)
+
+    # --migrate-remediation-log: standalone 6->8 column upgrade of agentteams-remediation-log.csv.
+    if getattr(args, "migrate_remediation_log", False):
+        from agentteams.liaison_logs import run_migrate_remediation_log
+        return run_migrate_remediation_log(args)
 
     strict_manual_placeholders = _resolve_strict_manual_mode(
         strict_arg=args.strict_manual_placeholders,

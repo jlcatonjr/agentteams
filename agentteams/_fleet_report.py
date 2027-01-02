@@ -10,7 +10,7 @@ from dataclasses import asdict
 from pathlib import Path
 
 from agentteams._fleet_shrink_grants import shrink_grant_summary
-from agentteams._fleet_snapshot import SNAPSHOT_REVIEW_PREFIX
+from agentteams._fleet_snapshot import LEGACY_SNAPSHOT_REVIEW_PREFIX, SNAPSHOT_REVIEW_PREFIX
 from agentteams.user_regions import MERGE_REFUSED, MERGE_WOULD_REFUSE
 from agentteams.vulnscan.project_policy import ENROLL_HINT
 
@@ -90,9 +90,11 @@ def write_report(results, report_root: Path, parent: Path, apply: bool, framewor
             row = asdict(tr)
             notes = getattr(wr, "snapshot_notes", None) or []   # credential warnings / refusals from the snapshot
             if notes:
-                row["detail"] = "; ".join([row["detail"], *notes] if row["detail"] else notes)
-            if row["status"] not in ("FAIL", "SKIP") and any(n.startswith(SNAPSHOT_REVIEW_PREFIX) for n in notes):
-                row["status"] = tr.status = "REVIEW"   # a recorded possible secret needs the operator's eyes (IM @security)
+                row["detail"] = tr.detail = "; ".join([row["detail"], *notes] if row["detail"] else notes)
+            if row["status"] not in ("FAIL", "SKIP") and any(
+                n.startswith((SNAPSHOT_REVIEW_PREFIX, LEGACY_SNAPSHOT_REVIEW_PREFIX)) for n in notes
+            ):
+                row["status"] = tr.status = "REVIEW"   # recorded possible secret or legacy branch snapshot needs review
             rows.append(row)
             counts[tr.status] = counts.get(tr.status, 0) + 1
 

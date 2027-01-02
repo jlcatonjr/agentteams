@@ -390,3 +390,111 @@ def test_migrate_inline_logs_dedup_on_rerun(tmp_path):
     with (refs / "adjacent-repos-changelog.csv").open(newline="", encoding="utf-8") as fh:
         rows = list(csv_mod.reader(fh))
     assert len(rows) == 2, f"Expected 1 data row, got {len(rows) - 1}"
+
+
+# ---------------------------------------------------------------------------
+# Template-vs-stub parity & --migrate-remediation-log (R3 §3.2)
+# ---------------------------------------------------------------------------
+
+def test_remediation_log_headers_match_templates_and_stubs(tmp_path):
+    """Retrospective reference doc, repo-liaison Protocol 5, and init_csv_stubs share the exact 8-col tuple."""
+    import re
+    repo = Path(__file__).resolve().parents[1]
+    retro_tpl = (
+        repo / "agentteams" / "templates" / "universal" / "retrospective-remediation.reference.template.md"
+    ).read_text(encoding="utf-8")
+    schema_section = retro_tpl.split("## CSV Schema", 1)[1].split("## Status Lifecycle", 1)[0]
+    retro_cols = re.findall(r"^\|\s*`([a-z_]+)`\s*\|", schema_section, re.MULTILINE)
+    assert retro_cols == AGENTTEAMS_REMEDIATION_HEADERS
+
+    liaison_tpl = (
+        repo / "agentteams" / "templates" / "universal" / "repo-liaison.template.md"
+    ).read_text(encoding="utf-8")
+    m = re.search(r"local append:\s*`([a-z_,]+)`", liaison_tpl)
+    assert m is not None
+    assert m.group(1).split(",") == AGENTTEAMS_REMEDIATION_HEADERS
+
+    refs = tmp_path / "references"
+    init_csv_stubs(refs)
+    with (refs / AGENTTEAMS_REMEDIATION_CSV).open(newline="", encoding="utf-8") as fh:
+        stub_header = next(csv.reader(fh))
+    assert stub_header == AGENTTEAMS_REMEDIATION_HEADERS
+
+
+def test_migrate_remediation_log_upgrades_6_to_8_preserving_quotes_and_multiline(tmp_path):
+    import build_team
+    from agentteams.liaison_logs import LEGACY_REMEDIATION_HEADERS
+
+    root_csv = tmp_path / "references" / AGENTTEAMS_REMEDIATION_CSV
+    surf_csv = tmp_path / ".github" / "agents" / "references" / AGENTTEAMS_REMEDIATION_CSV
+    root_csv.parent.mkdir(parents=True)
+    surf_csv.parent.mkdir(parents=True)
+
+    rows_in = [
+        LEGACY_REMEDIATION_HEADERS,
+        ["2026-07-01", "repo-a", "agentteams-remediation", "Comma, inside summary", "a.py; b.py", "open"],
+        ["2026-07-02", "repo-b", "agentteams-remediation", "Line 1\nLine 2", "c.py", "triaged"],
+    ]
+    for p in (root_csv, surf_csv):
+        with p.open("w", newline="", encoding="utf-8") as fh:
+            csv.writer(fh, lineterminator="\n").writerows(rows_in)
+
+    # Dry-run previews without mutating disk
+    rc_dry = build_team.main(["--migrate-remediation-log", "--project", str(tmp_path), "--dry-run"])
+    assert rc_dry == 0
+    with root_csv.open(newline="", encoding="utf-8") as fh:
+        assert next(csv.reader(fh)) == LEGACY_REMEDIATION_HEADERS
+
+    # Apply upgrades both files
+    rc = build_team.main(["--migrate-remediation-log", "--project", str(tmp_path)])
+    assert rc == 0
+    for p in (root_csv, surf_csv):
+        with p.open(newline="", encoding="utf-8") as fh:
+            parsed = list(csv.reader(fh))
+        assert parsed[0] == AGENTTEAMS_REMEDIATION_HEADERS
+        assert parsed[1] == [
+            "2026-07-01", "repo-a", "agentteams-remediation", "Comma, inside summary", "a.py; b.py", "open", "", ""
+        ]
+        assert parsed[2] == [
+            "2026-07-02", "repo-b", "agentteams-remediation", "Line 1\nLine 2", "c.py", "triaged", "", ""
+        ]
+
+    # Idempotent re-run on already-8-column CSVs
+    before_bytes = root_csv.read_bytes()
+    assert build_team.main(["--migrate-remediation-log", "--project", str(tmp_path)]) == 0
+    assert root_csv.read_bytes() == before_bytes
+
+
+@pytest.mark.parametrize(
+    "bad_text",
+    [
+        "date,source_repo,category,summary,proposed_touch_points,status\n2026-07-01,repo-a,bad\n",
+        "col1,col2,col3\n1,2,3\n",
+        "",
+    ],
+)
+def test_migrate_remediation_log_fails_closed_without_mutation(tmp_path, bad_text):
+    import build_team
+
+    csv_path = tmp_path / "references" / AGENTTEAMS_REMEDIATION_CSV
+    csv_path.parent.mkdir(parents=True)
+    csv_path.write_text(bad_text, encoding="utf-8")
+
+    rc = build_team.main(["--migrate-remediation-log", "--project", str(tmp_path)])
+    assert rc == 1
+    assert csv_path.read_text(encoding="utf-8") == bad_text
+
+
+def test_migrate_remediation_log_refuses_symlink(tmp_path):
+    import build_team
+
+    real_file = tmp_path / "real.csv"
+    real_file.write_text(
+        "date,source_repo,category,summary,proposed_touch_points,status\n", encoding="utf-8"
+    )
+    refs = tmp_path / "references"
+    refs.mkdir()
+    (refs / AGENTTEAMS_REMEDIATION_CSV).symlink_to(real_file)
+
+    assert build_team.main(["--migrate-remediation-log", "--project", str(tmp_path)]) == 1
+    assert real_file.read_text(encoding="utf-8").startswith("date,source_repo,category,")

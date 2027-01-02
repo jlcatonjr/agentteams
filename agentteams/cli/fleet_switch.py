@@ -93,3 +93,16 @@ def add_fleet_arguments(parser: argparse.ArgumentParser) -> None:
             "commit hook runs and nothing lands on the checked-out branch."
         ),
     )
+    fleet_group.add_argument(
+        "--fleet-migrate-snapshots",
+        action="store_true",
+        default=False,
+        dest="fleet_migrate_snapshots",
+        help=(
+            "With --fleet DIR: one-time, fail-closed migration moving residual legacy "
+            "'chore(fleet): pre-update snapshot' commits off checked-out working branches "
+            "under refs/agentteams/fleet-snapshots/, rebasing later local commits onto @{u} "
+            "and refusing on conflict, dirty tree, detached HEAD, or missing upstream. "
+            "Default is a dry-run preview; pass --yes to apply."
+        ),
+    )
