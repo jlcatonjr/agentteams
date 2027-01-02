@@ -663,6 +663,10 @@ def poll_once(
             if require_directive and (quarantine_unsigned or not idle_wakeup):
                 # Completion replies stay in new/ for the team's agents: never quarantined or dead-lettered here.
                 eligible_pairs = [(p, e) for p, e in eligible_pairs if not _coord_dispatch.is_non_directive_ack_reply_envelope(e)]
+            if runner_cmd:  # as in _poll_worker: a message whose start was refused does not block the next
+                backoff_state = _read_wakeup_state(bus_dir)
+                eligible_pairs = [(p, e) for p, e in eligible_pairs if _error_backoff_remaining(
+                    backoff_state, str(e.get("id") or p.stem), now=current_ts) <= 0.0]
             if not eligible_pairs:
                 continue
             candidates = [p for p, _ in eligible_pairs]
@@ -806,8 +810,10 @@ def poll_once(
             res = _coord_dispatch.dispatch_next(
                 bus_dir, team=team, workspace_root=root, runner_cmd=runner_cmd, dry_run=dry_run,
                 require_directive=require_directive, quarantine_unsigned=quarantine_unsigned, msg_path=head,
-                encryption_mode=eff_enc_mode,
+                encryption_mode=eff_enc_mode, max_concurrent=fallback_max_concurrent,
             )
+            if runner_cmd and not dry_run and str(res.get("reason") or "").startswith("runner-"):
+                _record_error_backoff(bus_dir, _read_wakeup_state(bus_dir), str(res["message_id"]), now=current_ts)
             if res.get("dispatched"):
                 turn_counts[thread_key] = turns_used + 1
                 _write_json_0600(_turn_state_path(bus_dir), turn_counts)
@@ -851,10 +857,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--poll-interval", type=float, default=DEFAULT_POLL_INTERVAL)
     ap.add_argument("--max-auto-turns", type=int, default=DEFAULT_MAX_AUTO_TURNS)
     ap.add_argument("--once", action="store_true", help="Run a single sweep and exit")
-    ap.add_argument("--execute", action="store_true", help="Execute runner instead of dry-run")
+    ap.add_argument("--execute", action="store_true", help="Start workers and change the bus instead of a dry run")
     ap.add_argument("--quarantine-unsigned", action="store_true",
                     help="Quarantine unsigned Tier-6 peer envelopes without directive_id (default: leave in new/ for Tier-A)")
-    ap.add_argument("--runner", nargs="+", default=None, help="Headless runner command (e.g. claude -p)")
+    ap.add_argument("--runner", nargs=1, choices=_coord_fallback_runner.FALLBACK_RUNNERS, default=None,
+                    help="Worker preset for dispatched messages (a name, not a command). Same supervised worker and "
+                         "limits as --fallback-runner")
     ap.add_argument("--idle-wakeup", action="store_true",
                     help="Wake idle Antigravity sessions via ConversationService when unsigned peer messages exceed --grace-seconds")
     ap.add_argument("--fallback-runner", choices=_coord_fallback_runner.FALLBACK_RUNNERS, default=None,

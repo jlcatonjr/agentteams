@@ -6524,9 +6524,9 @@
         },
         {
           "name": "dispatch_next",
-          "signature": "dispatch_next(bus_dir, *, team, workspace_root, runner_cmd=None, dry_run=True, require_directive=True, quarantine_unsigned=True, key=None, msg_path=None, encryption_mode=None, keyring_dir=None)",
+          "signature": "dispatch_next(bus_dir, *, team, workspace_root, runner_cmd=None, dry_run=True, require_directive=True, quarantine_unsigned=True, key=None, msg_path=None, encryption_mode=None, keyring_dir=None, max_concurrent=None)",
           "kind": "function",
-          "summary": "Peek (when dry_run=True) or claim the oldest Maildir new/ message and optionally invoke runner_cmd without shell=True; refuses unverified messages fail-closed when require_directive=True.",
+          "summary": "Peek (when dry_run=True) at or process the oldest Maildir new/ message; refuses unverified messages fail-closed when require_directive=True. runner_cmd takes one preset name, [\"auto\"] or [\"claude\"], never a command line (ValueError).",
           "doc_href": "./api-reference/coord/",
           "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/coord.py"
         },

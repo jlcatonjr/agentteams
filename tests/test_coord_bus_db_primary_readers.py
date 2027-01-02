@@ -5,7 +5,6 @@ from __future__ import annotations
 import datetime as _dt
 import json
 import os
-import sys
 import time
 from pathlib import Path
 from typing import Any
@@ -70,18 +69,6 @@ def test_reader1_dispatch_next_bus_db_signed_ack_reply_and_quarantine(
 ) -> None:
     monkeypatch.setenv("AGENTTEAMS_COORD_BACKEND", "bus-db")
     bus, ws = _setup_workspace_directive(store, monkeypatch)
-    out_file = store / "runner-out.json"
-    runner_cmd = [
-        sys.executable, "-c",
-        (
-            "import json, os, sys; "
-            "open(sys.argv[1], 'w').write(json.dumps({"
-            "'id': os.environ['AGENTTEAMS_COORD_MSG_ID'], "
-            "'dir': os.environ['AGENTTEAMS_COORD_DIRECTIVE_ID'], "
-            "'from': os.environ['AGENTTEAMS_COORD_SENDER']}))"
-        ),
-        str(out_file),
-    ]
 
     bin_dir = store / "bin"
     bin_dir.mkdir(exist_ok=True)
@@ -89,6 +76,7 @@ def test_reader1_dispatch_next_bus_db_signed_ack_reply_and_quarantine(
     fake_claude.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
     fake_claude.chmod(0o755)
     monkeypatch.setenv("PATH", str(bin_dir) + os.pathsep + os.environ.get("PATH", ""))
+    monkeypatch.setattr("agentteams._coord_fallback_runner._start_supervisor", lambda *_a: 4242)
     runner_cmd = ["claude"]
 
     # 1. Unsigned ack reply is skipped and does not block the queue
@@ -98,10 +86,10 @@ def test_reader1_dispatch_next_bus_db_signed_ack_reply_and_quarantine(
     assert res_ack["dispatched"] is False and res_ack["reason"] == "ack-reply"
     assert res_ack["message_id"] == ack_rep["id"]
 
-    # 2. Signed directive is dispatched past the ack reply, claimed from bus.db, and runs in OS sandbox
+    # 2. Signed directive is dispatched past the ack reply, claimed from bus.db, and given to a worker
     signed = mgr.enqueue(recipient="alpha", subject="Run task", body="go", directive_id="dir-pr5c-1")
     res_run = _coord_dispatch.dispatch_next(bus, team="alpha", workspace_root=ws, runner_cmd=runner_cmd, dry_run=False)
-    assert res_run["dispatched"] is True and res_run["returncode"] == 0 and res_run["message_id"] == signed["id"]
+    assert res_run["dispatched"] is True and res_run["pid"] == 4242 and res_run["message_id"] == signed["id"]
     alpha = _coord_backend.get_backend(bus, "alpha")
     assert alpha.get(signed["id"], "cur") is not None
     assert alpha.get(signed["id"], "new") is None
@@ -132,6 +120,7 @@ def test_reader1_poll_once_runner_respects_grace_and_increments_turns(
     fake_claude.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
     fake_claude.chmod(0o755)
     monkeypatch.setenv("PATH", str(bin_dir) + os.pathsep + os.environ.get("PATH", ""))
+    monkeypatch.setattr("agentteams._coord_fallback_runner._start_supervisor", lambda *_a: 4242)
     runner_cmd = ["claude"]
 
     # Within grace window -> grace-wait

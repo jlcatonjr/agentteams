@@ -17,6 +17,7 @@ from agentteams._coord_team_discovery import (
     validate_team_slug,
 )
 from agentteams._coord_backend import MaildirBackend, bus_db_primary_selected, get_backend, pending_pairs
+from agentteams._coord_fallback_runner import FALLBACK_RUNNERS
 from agentteams.coord_daemon import read_heartbeat
 
 _LOG = logging.getLogger(__name__)
@@ -404,9 +405,10 @@ def build_coord_parser(default_bus_dir: Path, statuses: tuple[str, ...]) -> argp
     p_disp.add_argument("--team", required=True, help="Recipient team_id")
     p_disp.add_argument("--workspace", required=True, type=Path, help="Target workspace root")
     p_disp.add_argument("--bus-dir", type=Path, default=default_bus_dir, help="Maildir bus directory")
-    p_disp.add_argument("--runner-cmd", nargs="+", default=None, help="Runner command + args (no shell)")
+    p_disp.add_argument("--runner-cmd", nargs=1, choices=FALLBACK_RUNNERS, default=None,
+                        help="Worker preset (a name, not a command); starts one supervised, read-only worker")
     p_disp.add_argument("--execute", action="store_true", help="Claim and execute (default is dry-run)")
-    p_disp.add_argument("--allow-unverified", action="store_true", help="Allow dispatch without signed directive")
+    p_disp.add_argument("--allow-unverified", action="store_true", help="Allow dispatch without signed directive (a runner still needs one)")
 
     p_keygen = sub.add_parser("keygen", help="Provision or inspect PQ-HPKE + ML-DSA-87 team keys")
     p_keygen.add_argument("--team", default=None, help="Single team_id to provision/inspect")
