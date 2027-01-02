@@ -55,6 +55,9 @@ You draft and revise the primary deliverables for ProjectRepositories. All produ
    enumerate the languages/libraries needed, build the script, and create/update
    `references/ref-<library>-reference.md` for each language/library used
    (reuse an existing one if found first) before/while producing the draft.
+   Scripts built under CH-29 must be stateless transformations over external
+   declarative source/data files and must never embed authored prose, scholarly
+   claims, bibliography entries, or empirical tables as code literals (CH-32).
 4. Produce draft in `*/outputs/` per the format specification: `Jupyter notebooks and HTML reports`
 5. Return draft to workstream expert for review against checklist
 6. Revise until workstream expert issues ACCEPT

@@ -85,10 +85,10 @@ def test_merge_keeps_a_project_rule_when_the_framework_adds_a_rule(tmp_path):
     new = _NEW_RENDER.read_text(encoding="utf-8")
     mine = "### CH-P01 — Local: collector timeouts\n\nEvery collector call sets a timeout.\n"
     target.write_text(new.rstrip("\n") + "\n\n" + mine, encoding="utf-8")
-    added = _plant(new, "### CH-32 — A Later Framework Rule\n\n**Category:** Test\n\nBody.\n\n")
+    added = _plant(new, "### CH-33 — A Later Framework Rule\n\n**Category:** Test\n\nBody.\n\n")
     res = emit.emit_all([(_REL, added)], output_dir=out, merge=True, yes=True)
     text = target.read_text(encoding="utf-8")
-    assert mine.strip() in text and "### CH-32 — A Later Framework Rule" in text
+    assert mine.strip() in text and "### CH-33 — A Later Framework Rule" in text
     assert not any(n.split(": ", 1)[-1].startswith("moved") for n in res.notices)
     assert hygiene_rules.duplicate_rule_ids(text) == []
 
@@ -127,6 +127,7 @@ def test_framework_ids_are_stable():
     assert titles["CH-29"] == "Script-First Output Discipline: Build and Reuse Reference Files"
     assert titles["CH-30"] == "No Exemption Without Provenance"
     assert titles["CH-31"] == "When to Convert an `if`/`elif` Chain to a Dispatch Table"
+    assert titles["CH-32"] == "Declarative Source of Truth & Stateless Projection"
 
 
 # --------------------------------------------------------------------------- G-26-3

@@ -113,6 +113,8 @@ def test_rendered_orchestrators_name_the_tracked_folder() -> None:
         assert "saved to `plans/YYYY-Www/<plan-slug>.plan.md`" in text and "{PLAN_" not in text, golden
         procedures = (golden.parent / "references" / "orchestrator-workflows.reference.md").read_text("utf-8")
         assert "commit both files before the session closes" in procedures and "{PLAN_" not in procedures, golden
+        assert "`plans/YYYY-Www/<plan-slug>.plan.md`" in procedures, golden
+        assert "`plans/YYYY-Www/<plan-slug>.steps.csv`" in procedures, golden
 
 
 def test_an_existing_team_gets_the_fence_on_merge_and_keeps_its_own_rule() -> None:

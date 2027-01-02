@@ -322,6 +322,12 @@ ad-hoc work. If so:
    point for any similar future task instead of re-deriving language/library
    knowledge from scratch.
 
+**Declarative separation constraint ([[CH-32]]):** A script or program built under
+CH-29 is a **stateless transformation mechanism**, never a container for authored
+prose, scholarly claims, bibliography entries, or empirical tables. Domain
+content and structured inputs must reside in external declarative source/data
+files read by the script so that `outputs_k = f(declarative_source, structured_inputs)`.
+
 **Boundary vs. [[CH-27]]:** CH-27 governs whether recurring *operational logic* is
 promoted to a durable utility once recurrence is foreseeable. CH-29 fires earlier
 and more broadly — at the moment of producing ANY output, recurring or not — and
@@ -429,6 +435,73 @@ open-ended fan-out — not a general replacement for conditionals.
 **Enforcement check.** Judgment-based, exclusion-first: read the exclusion list before the
 preference. A chain is a CH-31 finding only if it passes all three flag conditions and matches
 none of the exclusions; otherwise it is CH-24-compliant as an `if`/`elif`.
+
+### CH-32 — Declarative Source of Truth & Stateless Projection
+
+**Category:** Architecture / Source of Truth
+**Severity:** High
+
+**Stateless Declarative Projection Invariant.** Every build, rendering, or
+synchronization iteration `k >= 1` must satisfy:
+
+```
+outputs_k = f(declarative_source, structured_inputs)
+```
+
+- Domain prose, scholarly claims, empirical tables, figures, bibliography records,
+  and policy mappings reside exclusively in declarative files (Markdown, semantic
+  HTML, LaTeX, JSON, CSV, BibTeX) — never as string literals or inline AST
+  constructors inside executable scripts.
+- `f` is deterministic and **stateless across iterations with respect to its
+  outputs**: `f` never reads `outputs_{k-1}` to determine `outputs_k` (except
+  inside an explicit Topology B fence splice or Topology C verified round-trip
+  codec), and deleting derived output directories loses zero authored information.
+- Where outputs are emitted to a working tree or consumed concurrently, prefer
+  crash-consistent **stage-validate-replace** emission (render and validate into
+  a temporary sibling staging path before atomic replacement).
+
+**Three Valid Synchronization Topologies.** Every multi-file or multi-format
+synchronization workflow must explicitly declare and satisfy one of:
+
+1. **Topology A — Unidirectional Stateless Projection *(Default)*:** One
+   declarative prose/template source plus structured inputs (`.json`, `.csv`,
+   `.bib`) compiled into strictly read-only, disposable outputs
+   (`y_k = f(s, x)`, `edits(y) = empty`).
+2. **Topology B — Provenance-Fenced Idempotent Splices *(Shared-Ownership Files)*:**
+   Single tracked files combining human-authored prose with generated blocks or
+   tables, partitioned by explicit begin/end provenance markers
+   (`AGENTTEAMS:BEGIN`/`END`, `PROJECTED-SECTION:BEGIN`/`END`,
+   `<!-- table: ... -->`), satisfying:
+   - *Idempotency:* `splice(splice(d, x), x) = splice(d, x)`
+   - *Frame preservation:* `pi_unfenced(splice(d, x)) = pi_unfenced(d)`
+3. **Topology C — Verified Bidirectional AST/IR Codecs *(Restricted)*:** Peer
+   editable prose formats (e.g., interactive HTML <-> publication LaTeX)
+   permitted **only** when multi-author workflows require lossless edits across
+   peer formats, and **only** when all **4 binding invariants** hold
+   simultaneously:
+   1. *Typed Document AST / IR:* Surface formats parse into immutable typed
+      semantic nodes; no direct surface-to-surface regex conversion.
+   2. *Zero Hardcoded Assets in Prose Codecs:* Fail-closed validation rejects any
+      inline tables, figures, or bibliography entries inside prose files; prose
+      holds only semantic asset references.
+   3. *Single-Source or Parity-Gated External Assets:* All tables, figures, and
+      bibliographies compile deterministically from external structured
+      `assets/` specs.
+   4. *Symmetric Mechanically Verified Round-Trip Closure:* Both directions
+      (`H -> IR -> L' -> IR -> H` and `L -> IR -> H' -> IR -> L`) close
+      losslessly with fail-closed build verification; any unrepresentable
+      construct fails the build rather than silently degrading the peer edition.
+
+**Sibling Declarative Data-Store Parity (extending [[CH-05]]).** Whenever two
+sibling declarative files representing the same logical entity set must coexist
+on disk (for example, `references.json` and `references.bib`), one must be
+deterministically generated from the other, or the build must fail closed on an
+automated key-set and content parity check.
+
+**Enforcement check.** Cross-links [[CH-05]], [[CH-29]], and `BH-12`. Flag at
+High severity any script embedding multi-paragraph authored prose, document AST
+prose trees, or hardcoded empirical tables, or any dual-store synchronization
+lacking a deterministic projection or fail-closed parity gate.
 
 <!-- AGENTTEAMS:END content -->
 

@@ -613,3 +613,12 @@ def test_operator_decision_reference_and_runtime_rules_cover_antigravity_picker(
     bridge = extras["../rules/agentteams-orchestrator-bridge.md"]
     assert "ask_question" in bridge
     assert "Workflow 12" in bridge
+    assert "`plans/YYYY-Www/<slug>.plan.md`" in bridge
+    assert "`tmp/by-week/YYYY-Www/<slug>.plan.md`" not in bridge
+
+    legacy_extras = dict(
+        AntigravityAdapter().extra_output_files(
+            {"team_id": "picker-demo", "project_name": "PickerDemo", "legacy_plan_folder": True}
+        )
+    )
+    assert "`tmp/by-week/YYYY-Www/<slug>.plan.md`" in legacy_extras["../rules/agentteams-orchestrator-bridge.md"]

@@ -53,7 +53,7 @@ _BASELINE: dict[str, int] = {
     "domain/module-doc-validator.template.md": 4,
     "domain/output-compiler.template.md": 3,
     "domain/post-production-auditor.template.md": 1,
-    "domain/primary-producer.template.md": 2,
+    "domain/primary-producer.template.md": 3,  # 2->3: CH-32 declarative separation constraint in Step 3 (2026-W53, R1). Fenceless template wrapped whole in content fence at emit.
     "domain/quality-auditor.template.md": 1,
     "domain/reference-manager.template.md": 3,
     "domain/research-analyst.template.md": 1,

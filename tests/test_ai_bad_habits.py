@@ -130,7 +130,7 @@ def test_apply_rejects_unknown_operation(monkeypatch, tmp_path: Path) -> None:
 
 # --- catalog integrity (allocation invariants) ------------------------------
 
-_VALID_CH = {f"CH-{n:02d}" for n in range(1, 29)}
+_VALID_CH = {f"CH-{n:02d}" for n in range(1, 33)}
 _ALLOWED_CATEGORIES = {"hygiene", "correctness", "process"}
 
 
@@ -166,9 +166,22 @@ def test_known_corrective_mappings() -> None:
 
 def test_bh_ids_unique_and_contiguous() -> None:
     ids = [e["id"] for e in ai_bad_habits.LOCAL_CATALOG]
-    assert len(ids) == len(set(ids)) == 11
+    assert len(ids) == len(set(ids)) == 12
     nums = sorted(int(i.split("-")[1]) for i in ids)
-    assert nums == list(range(1, 12))
+    assert nums == list(range(1, 13))
+
+
+def test_bh12_declarative_sot_entry_and_watch_parity() -> None:
+    by_id = {e["id"]: e for e in ai_bad_habits.LOCAL_CATALOG}
+    bh12 = by_id["BH-12"]
+    assert bh12["category"] == "hygiene"
+    assert bh12["cross_links"] == ("CH-05", "CH-29", "CH-32")
+    assert "Code-as-Content" in bh12["habit"]
+    assert "Unverified Dual-Store Sync" in bh12["habit"]
+    repo_root = Path(__file__).resolve().parents[1]
+    expected = ai_bad_habits.render_watch(ai_bad_habits.refresh_snapshot(repo_root))
+    on_disk = (repo_root / ai_bad_habits.WATCH_REL).read_text(encoding="utf-8")
+    assert on_disk == expected
 
 
 def test_catalog_placeholder_resolves_with_no_unresolved_token() -> None:

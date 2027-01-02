@@ -110,6 +110,15 @@ LOCAL_CATALOG: tuple[dict[str, Any], ...] = (
             "behavior (e.g. a reasoning model consuming its fixed token budget on internal thinking "
             "before any requested output). An ambiguous empty/degraded result from such a call must "
             "not be treated as a confident negative (see BH-07/CH-23)."},
+    {"id": "BH-12", "category": "hygiene",
+     "habit": "Embedding mutable domain prose, empirical/regression tables, or document AST content "
+              "as literals inside generator or converter code (Code-as-Content), or writing "
+              "dual/sibling data stores without a deterministic projection or fail-closed parity "
+              "check (Unverified Dual-Store Sync)",
+     "cross_links": ("CH-05", "CH-29", "CH-32"),
+     "fix": "Keep authored prose and structured datasets in external declarative files; make "
+            "generators pure stateless functions f(declarative_source, structured_inputs) (CH-32); "
+            "enforce fail-closed sibling-store parity or Topology C round-trip verification gates."},
 )
 
 _CATEGORY_LABELS = {

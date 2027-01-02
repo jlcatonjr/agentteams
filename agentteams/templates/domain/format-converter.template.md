@@ -41,6 +41,13 @@ Before converting, verify:
 2. Source passes structural validation (no broken cross-references, no missing sections)
 3. All referenced assets (images, figures, includes) resolve correctly
 
+## Declarative Input & Statelessness Rule
+
+Per CH-32 and BH-12, treat canonical prose and structured assets strictly as
+external declarative inputs: format converters are forbidden from embedding
+hardcoded empirical tables, regression coefficients, bibliography entries, or
+authored prose literals inside converter code.
+
 ## Conversion Procedure
 
 1. Load source file

@@ -195,7 +195,11 @@ def test_the_real_library_still_measures_what_it_measured() -> None:
     # Rule 12's "a session with commits is never exempt" sentence moved, with the rest of the procedure
     # detail the rules list repeated, into its workflow section inside the `available_workflows` fence
     # (Workflow 11). Per-file baseline lowered 11 -> 10. The predicate did not move.
-    assert (len(current), sum(current.values())) == (42, 160), (
+    # 160 -> 161 (2027-01-02, R1 CH-32 declarative separation): +1 constraint line, domain/primary-producer.template.md
+    # Step 3 (scripts built under CH-29 must be stateless transformations and never embed authored prose or
+    # empirical tables). Per-file baseline raised 2 -> 3 in test_unfenced_constraint_ratchet.py; template is
+    # fenceless and wrapped whole in the `content` fence at emit. The predicate did not move.
+    assert (len(current), sum(current.values())) == (42, 161), (
         f"library measurement moved to {len(current)} files / {sum(current.values())} lines; "
-        "it was 42 / 160 after the orchestrator rules-list trim. Explain the move, do not re-baseline."
+        "it was 42 / 161 after R1 CH-32 declarative separation. Explain the move, do not re-baseline."
     )
