@@ -143,6 +143,7 @@ def verify_gate1_crypto_auth(
     workspace_root: Path,
     keyring_dir: Path | str | None = None,
     key: str | None = None,
+    reading_team: str | None = None,
 ) -> dict[str, Any]:
     """Gate 1 unconditionally fail-closed cryptographic pre-filter.
 
@@ -152,6 +153,7 @@ def verify_gate1_crypto_auth(
        ``ML-DSA-87`` signature against ``<keyring>/<sender>/sig-mldsa87.pub.key``.
 
     Missing sender key, unregistered sender, unsigned envelope, or invalid signature = refuse.
+    With *reading_team*, a directive counts only when it names that team as managed and *sender* as its manager.
     """
     sender = str(envelope.get("from") or "").strip().lower()
     if not sender or sender not in team_roots:
@@ -166,7 +168,7 @@ def verify_gate1_crypto_auth(
     directive_id = str(envelope.get("directive_id") or "").strip()
     if directive_id:
         dir_auth = _coord_dispatch.verify_handoff_authority(
-            envelope, workspace_root, key=key, keyring_dir=keyring_dir
+            envelope, workspace_root, key=key, keyring_dir=keyring_dir, reading_team=reading_team
         )
         if dir_auth.get("authorized") is True:
             return {

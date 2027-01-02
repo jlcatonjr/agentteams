@@ -21,6 +21,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`--doctor` WASM runtime section (`agentteams/_doctor_wasm.py`, `agentteams/doctor.py`):** WARNs (never FAILs) when the newest wasmtime installed by `--wasm-install` is older than the pinned version, and names the `--wasm-install` command to rerun.
 
+### Security (Directive Authority Bound to the Reading Team and Sender)
+
+- **A directive for another team, or relayed by a non-manager, is no longer reported as authorized (`agentteams/_coord_dispatch.py`, `agentteams/_coord_router.py`, `agentteams/mcp_servers/coord.py`, `agentteams/coord.py`):** only the daemon's fallback worker checked that a signed management directive names the reading team and that the message comes from its manager team. `verify_handoff_authority` now takes `reading_team` and makes both checks. `hook_check`, `dispatch_next`, the daemon, receiver Gate 1, Mode 2B eligibility and the coord MCP tools pass it. `verify-authority` gains `--team` (default: the workspace's `team_id`) and prints `reading_team`. **Behaviour change:** `dispatch_next` treats such a message as an unverified directive, so it can be quarantined. Calls without `reading_team` are unchanged and documented as team-agnostic.
+
 ### Fixed (Coordination Bus: Over-Long Message Names and Silent Quarantine — #809 follow-up L2/L3)
 
 - **Over-long message names (`agentteams/_coord_bus.py`, `agentteams/_coord_quarantine.py`):** A Maildir message whose file name leaves no room for the temporary name used to rewrite it (more than 241 characters on most file systems) is now moved to `quarantine/` by a claim or the TTL sweep. Before, it went back to `new/` and failed again on every pass, blocking the queue. Enqueue also refuses an over-long id before writing anything. Disk errors such as no space or an I/O error still return the message to `new/`.

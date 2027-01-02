@@ -218,6 +218,7 @@ def sweep_d2_d3_receiver(
     # Gate 1: Unconditional fail-closed cryptographic authentication.
     g1 = _coord_router.verify_gate1_crypto_auth(
         envelope, team_roots=team_roots, workspace_root=workspace_root, keyring_dir=keyring_dir,
+        reading_team=team,
     )
     if not g1["authorized"]:
         return {
@@ -282,7 +283,7 @@ def sweep_d2_d3_receiver(
         m2b = _coord_mode2b.check_mode2b_eligibility(
             workspace_root, envelope, team_roots=team_roots,
             host_mode2b=host_mode2b, host_gui_handoff=host_gui_handoff,
-            keyring_dir=keyring_dir,
+            keyring_dir=keyring_dir, reading_team=team,
         )
         if policy["mode2b_sandboxed_branch_worker"] and m2b["eligible"]:
             auth = m2b.get("authority") if isinstance(m2b.get("authority"), dict) else {}

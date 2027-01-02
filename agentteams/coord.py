@@ -897,7 +897,11 @@ def main(argv: list[str] | None = None) -> int:
             )
         elif args.command == "verify-authority":
             src: Path | dict[str, Any] = json.loads(args.path.read_text(encoding="utf-8")) if args.path.suffix == ".json" else args.path
-            res = verify_handoff_authority(src, args.workspace, encryption_mode=enc_mode)
+            from agentteams._coord_team_discovery import discover_team_id
+
+            reader = args.team if args.team is not None else discover_team_id(args.workspace).team_id
+            res = verify_handoff_authority(src, args.workspace, encryption_mode=enc_mode, reading_team=reader)
+            res["reading_team"] = reader  # null: no team was found, so the result is team-agnostic
         elif args.command == "hook-check":
             from agentteams._coord_team_discovery import discover_team_id
 

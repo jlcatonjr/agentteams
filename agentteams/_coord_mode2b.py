@@ -261,8 +261,12 @@ def check_mode2b_eligibility(
     proposal_runner_adapter: bool = False,
     keyring_dir: Path | str | None = None,
     key: str | None = None,
+    reading_team: str | None = None,
 ) -> dict[str, Any]:
-    """Check D3C policy (incl. ``write_policy == 'orchestrator-only'`` guard) + Gate 1 auth for Mode 2B."""
+    """Check D3C policy (incl. ``write_policy == 'orchestrator-only'`` guard) + Gate 1 auth for Mode 2B.
+
+    Pass *reading_team* so that a directive for another team, or relayed by a non-manager, is refused.
+    """
     policy = _coord_router.resolve_receiver_policy(
         workspace_root,
         host_mode2b=host_mode2b,
@@ -282,7 +286,8 @@ def check_mode2b_eligibility(
         return {"eligible": False, "policy": policy, "reason": f"invalid msg_id {msg_id!r}"}
 
     g1 = _coord_router.verify_gate1_crypto_auth(
-        envelope, team_roots=team_roots, workspace_root=workspace_root, keyring_dir=keyring_dir, key=key
+        envelope, team_roots=team_roots, workspace_root=workspace_root, keyring_dir=keyring_dir, key=key,
+        reading_team=reading_team,
     )
     if not g1["authorized"] or g1["auth_kind"] != "management-directive":
         return {
