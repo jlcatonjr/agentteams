@@ -6,8 +6,8 @@ Detects three control-plane invariants without invoking deliverable AST scanning
 2. **CSV governance log header drift:** ``agentteams-remediation-log.csv`` header vs.
    :data:`agentteams.liaison_logs.AGENTTEAMS_REMEDIATION_HEADERS`.
 3. **Fenced-vs-unfenced instruction path contradictions:** canonical ``plans/YYYY-Www/`` rules
-   contradicted by unfenced or separately managed write directives targeting legacy ``tmp/by-week/``
-   plan storage (explicitly permitting legacy read-fallback wording).
+   contradicted by unfenced or separately managed plan-write directives targeting legacy ``tmp/by-week/``
+   storage (explicitly permitting legacy read-fallback wording).
 """
 
 from __future__ import annotations
