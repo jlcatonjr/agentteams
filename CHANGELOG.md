@@ -6,6 +6,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security (wasmtime pin 36.0.24 → 36.0.25)
+
+- **`wasmtime` runtime pin (`agentteams/data/wasm_runtime_pins.json`):** re-pinned from `36.0.24` to `36.0.25`, which
+  fixes GHSA-gcf4-4grr-pjg8 (medium, nested Wasm entry on an async fiber gets a fresh stack limit) and
+  GHSA-2fwf-9c8x-wc25 (low, GC on another thread misses Wasm stack roots). Both affect every wasmtime `< 36.0.25`.
+  36.0.25 was released 2026-12-17T20:32Z; the S-10 cooldown cleared 2026-12-31. Pins come from a verified download
+  (`--wasm-pin-update`, operator run 2027-01-01); every archive digest matches the GitHub release API. These two
+  advisories are published in wasmtime's repository advisories and were not in GitHub's global advisory database on
+  2027-01-01, so a scanner that reads only that database misses them. Installs of 36.0.20 (agentteams 1.7.4–1.7.13)
+  are also affected by GHSA-wpp4-fx5c-2pjv (critical): rerun `agentteams --wasm-install wasmtime`.
+
+### Added (`--doctor` Stale WASM Runtime Warning)
+
+- **`--doctor` WASM runtime section (`agentteams/_doctor_wasm.py`, `agentteams/doctor.py`):** WARNs (never FAILs) when the newest wasmtime installed by `--wasm-install` is older than the pinned version, and names the `--wasm-install` command to rerun.
+
 ### Security (`--runner` Uses the Fallback Runner's Supervised Worker)
 
 - **The daemon's `--runner` and `coord dispatch --runner-cmd` no longer have a weaker execution path of their own (`agentteams/_coord_dispatch.py`, `agentteams/coord_daemon.py`, `agentteams/_coord_fleet.py`):** `dispatch_next` now starts the same supervised worker as `--fallback-runner`. Each start spends one of the directive's `max_uses`, a worker is stopped with its process group after 15 minutes, the one-per-team and overall limits apply, and the supervisor gives the worker the message and then acks it or gives it back. The `AGENTTEAMS_COORD_*` variables copied unchecked from the envelope are gone. A start that is refused backs off and does not block the next message. **Behaviour changes:** only `auto` and `claude` are accepted (`codex` has no tool allow-list), `--allow-unverified` no longer lets a runner start without a verified directive, and `dispatch_next` returns `pid` when the worker starts instead of waiting for a `returncode`. On Linux the worker still keeps the host's network, which is now documented.
@@ -14,6 +29,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security (Directive Authority Bound to the Reading Team and Sender)
 
 - **A directive for another team, or relayed by a non-manager, is no longer reported as authorized (`agentteams/_coord_dispatch.py`, `agentteams/_coord_router.py`, `agentteams/mcp_servers/coord.py`, `agentteams/coord.py`):** only the daemon's fallback worker checked that a signed management directive names the reading team and that the message comes from its manager team. `verify_handoff_authority` now takes `reading_team` and makes both checks. `hook_check`, `dispatch_next`, the daemon, receiver Gate 1, Mode 2B eligibility and the coord MCP tools pass it. `verify-authority` gains `--team` (default: the workspace's `team_id`) and prints `reading_team`. **Behaviour change:** `dispatch_next` treats such a message as an unverified directive, so it can be quarantined. Calls without `reading_team` are unchanged and documented as team-agnostic.
+
+### Fixed (Coordination Bus: Over-Long Message Names and Silent Quarantine — #809 follow-up L2/L3)
+
+- **Over-long message names (`agentteams/_coord_bus.py`, `agentteams/_coord_quarantine.py`):** A Maildir message whose file name leaves no room for the temporary name used to rewrite it (more than 241 characters on most file systems) is now moved to `quarantine/` by a claim or the TTL sweep. Before, it went back to `new/` and failed again on every pass, blocking the queue. Enqueue also refuses an over-long id before writing anything. Disk errors such as no space or an I/O error still return the message to `new/`.
+- **Quarantine notices:** When a claim or the TTL sweep quarantines an unusable message whose sender can be read, that sender now gets one `dlq-bounce`. An unreadable message is only logged, and a `dlq-bounce`, an ack reply or a self-sent message is never answered, so bounces cannot loop.
 
 ## [1.8.0] - 2026-12-31
 

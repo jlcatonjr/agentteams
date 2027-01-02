@@ -690,8 +690,9 @@ def _maybe_enqueue_dlq_bounce(
     payload: dict[str, Any],
     reason: str,
     encryption: dict[str, Any] | None = None,
+    bucket: str = "dlq",
 ) -> dict[str, str] | None:
-    """Enqueue a loop-proof ``dlq-bounce`` notification back to *payload*'s sender (P3)."""
+    """Enqueue a loop-proof ``dlq-bounce`` notification (P3) to *payload*'s sender; *bucket* is where it went."""
     from agentteams import _coord_bus, _coord_identity, coord
 
     if str(payload.get("message_type") or "").strip() == "dlq-bounce":
@@ -722,7 +723,7 @@ def _maybe_enqueue_dlq_bounce(
             recipient=clean_sender,
             sender=team,
             subject=f"[dlq-bounce] {orig_subject}"[:300],
-            body=f"Message `{msg_id}` addressed to `{team}` moved to `dlq/` ({clean_reason}).",
+            body=f"Message `{msg_id}` addressed to `{team}` moved to `{bucket}/` ({clean_reason}).",
             handoff_id=orig_handoff,
             status="blocked",
             idempotency_key=f"dlq-bounce:{team}:{msg_id}",

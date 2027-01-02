@@ -111,6 +111,8 @@ Decrypt an encrypted Maildir or `bus.db` bus envelope (`enc_version` 1, 2, or 3 
 
 Atomically claim the highest-priority eligible envelope from `<bus_dir>/<team>/new/` into `cur/` via `os.replace()` and record `claimed_at`, `lease_seconds`, and `attempt` (with `_coord_bus.claim_message` also accepting `claimed_by_agent`, `instance_id`, and `now` for two-level `claimed_by` ownership metadata).
 
+A message that can never be rewritten is moved to `quarantine/` and the claim goes on to the next one: a file that is not a JSON object, is nested too deeply, holds text UTF-8 cannot encode, or has a name too long for the temporary file a rewrite needs (over 241 characters on most file systems). If its sender can be read, that team gets one `dlq-bounce` naming `quarantine/`; otherwise the log line is the only record. A `dlq-bounce`, an ack reply, a self-sent message and a non-routable sender are never answered. Any other failure, such as a full disk, returns the message to `new/` and raises. The TTL sweep in `reclaim_expired` treats an expired message it cannot rewrite the same way.
+
 ### `reclaim_expired(bus_dir, *, team, max_attempts=3, now=None, encryption=None)`
 
 Return expired `cur/` leases to `new/` for retry, or stamp `dlq_reason` and move them to `dlq/` once `attempt >= max_attempts` (emitting a loop-proof, optionally encrypted `dlq-bounce` except for non-routable system senders such as `coord-watchdog`).
