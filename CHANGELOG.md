@@ -6,6 +6,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security (wasmtime pin 36.0.24 → 36.0.25)
+
+- **`wasmtime` runtime pin (`agentteams/data/wasm_runtime_pins.json`):** re-pinned from `36.0.24` to `36.0.25`, which
+  fixes GHSA-gcf4-4grr-pjg8 (medium, nested Wasm entry on an async fiber gets a fresh stack limit) and
+  GHSA-2fwf-9c8x-wc25 (low, GC on another thread misses Wasm stack roots). Both affect every wasmtime `< 36.0.25`.
+  36.0.25 was released 2026-12-17T20:32Z; the S-10 cooldown cleared 2026-12-31. Pins come from a verified download
+  (`--wasm-pin-update`, operator run 2027-01-01); every archive digest matches the GitHub release API. These two
+  advisories are published in wasmtime's repository advisories and were not in GitHub's global advisory database on
+  2027-01-01, so a scanner that reads only that database misses them. Installs of 36.0.20 (agentteams 1.7.4–1.7.13)
+  are also affected by GHSA-wpp4-fx5c-2pjv (critical): rerun `agentteams --wasm-install wasmtime`.
+
+### Added (`--doctor` Stale WASM Runtime Warning)
+
+- **`--doctor` WASM runtime section (`agentteams/_doctor_wasm.py`, `agentteams/doctor.py`):** WARNs (never FAILs) when the newest wasmtime installed by `--wasm-install` is older than the pinned version, and names the `--wasm-install` command to rerun.
+
 ### Security (Directive Authority Bound to the Reading Team and Sender)
 
 - **A directive for another team, or relayed by a non-manager, is no longer reported as authorized (`agentteams/_coord_dispatch.py`, `agentteams/_coord_router.py`, `agentteams/mcp_servers/coord.py`, `agentteams/coord.py`):** only the daemon's fallback worker checked that a signed management directive names the reading team and that the message comes from its manager team. `verify_handoff_authority` now takes `reading_team` and makes both checks. `hook_check`, `dispatch_next`, the daemon, receiver Gate 1, Mode 2B eligibility and the coord MCP tools pass it. `verify-authority` gains `--team` (default: the workspace's `team_id`) and prints `reading_team`. **Behaviour change:** `dispatch_next` treats such a message as an unverified directive, so it can be quarantined. Calls without `reading_team` are unchanged and documented as team-agnostic.
