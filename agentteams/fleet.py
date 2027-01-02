@@ -54,8 +54,9 @@ from agentteams import _fleet_twin_acks as _twin_acks
 from agentteams import _fleet_locks
 from agentteams.git_exec import run_git
 from agentteams._fleet_snapshot import (  # noqa: F401  (re-exported: tests and callers use fleet.*)
-    SNAPSHOT_REF_PREFIX, agent_paths as _agent_paths, agent_paths_dirty as _agent_paths_dirty, git_diff as _git_diff,
-    git_snapshot as _git_snapshot, worktree_tree as _worktree_tree,
+    LEGACY_SNAPSHOT_REVIEW_PREFIX, SNAPSHOT_REF_PREFIX, agent_paths as _agent_paths,
+    agent_paths_dirty as _agent_paths_dirty, git_diff as _git_diff, git_snapshot as _git_snapshot,
+    legacy_snapshot_commits as _legacy_snapshot_commits, worktree_tree as _worktree_tree,
 )
 from agentteams.backup import BACKUP_DIR_NAME as _BACKUP_DIR_NAME
 from agentteams.vulnscan import project_policy as _vpolicy
@@ -744,6 +745,8 @@ def run_fleet(args, parser) -> int:
 
         # Snapshot once per workspace before any apply.
         snap_ref = None
+        if is_git and (legacy_shas := _legacy_snapshot_commits(ws)):
+            wr.snapshot_notes.append(f"{LEGACY_SNAPSHOT_REVIEW_PREFIX}{', '.join(s[:10] for s in legacy_shas)} (run --fleet-migrate-snapshots)")
         if apply and is_git:
             snap_ref, committed = _git_snapshot(ws, allow_no_verify=allow_no_verify, notes=wr.snapshot_notes)
             wr.snapshot_ref, wr.snapshot_committed = snap_ref, committed

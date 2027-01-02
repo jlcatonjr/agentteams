@@ -88,14 +88,17 @@ append is not a cross-repo write.
 
 | Column | Meaning |
 |---|---|
-| `date` | ISO date the item was logged |
+| `date` | ISO date the item was logged (`YYYY-MM-DD`) |
 | `source_repo` | Name of the project that surfaced the item |
 | `category` | Always `agentteams-remediation` (the log's sole purpose) |
 | `summary` | One-sentence statement of the gap |
 | `proposed_touch_points` | Candidate file(s)/module(s) in the agentteams tool a fix would touch |
 | `status` | Lifecycle state — see below |
+| `resolved_date` | ISO date (`YYYY-MM-DD`) when transitioned to `shipped` or `wontfix` (empty while `open` or `triaged`) |
+| `resolved_evidence` | Commit, PR, or verification evidence for `shipped` or `wontfix` (empty while `open` or `triaged`) |
 
-The generated agent only ever **appends** rows with `status=open`. It never edits an existing row.
+The generated agent only ever **appends** rows with `status=open` (leaving `resolved_date` and
+`resolved_evidence` empty). It never edits an existing row.
 
 ## Status Lifecycle (maintainer-owned)
 

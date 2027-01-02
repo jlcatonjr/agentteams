@@ -10,17 +10,23 @@ under :data:`SNAPSHOT_REF_PREFIX`; the branch, ``HEAD``, the index and the worki
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import re
 import sys
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
+from typing import Any
 
 from agentteams.git_exec import run_git
 
 #: Where snapshots live: local refs, never pushed (``clone --mirror`` / ``push --mirror`` would copy them).
 SNAPSHOT_REF_PREFIX = "refs/agentteams/fleet-snapshots/"
+#: Subject of pre-2026-10-31 branch-committed fleet snapshots migrated off branches by :func:`migrate_legacy_snapshot_commits`.
+LEGACY_SNAPSHOT_SUBJECT = "chore(fleet): pre-update snapshot"
+#: Prefix of a fleet snapshot note that raises target rows to ``REVIEW`` when legacy snapshot commits remain on the branch.
+LEGACY_SNAPSHOT_REVIEW_PREFIX = "legacy branch snapshot commit(s) to migrate: "
 
 
 def agent_paths(ws: Path) -> list[str]:
@@ -264,3 +270,123 @@ def git_diff(ws: Path, ref: str, paths: list[str], new: str | None = None) -> st
     if not paths:
         return ""
     return run_git(ws, "diff", ref, *((new,) if new else ()), "--", *paths).stdout
+
+
+def _rev_list_subjects(ws: Path, *rev_args: str) -> list[tuple[str, str]]:
+    """Return ``[(sha, subject), ...]`` in chronological order for *rev_args*."""
+    out = run_git(ws, "rev-list", "--reverse", "--format=%H%x00%s", *rev_args)
+    if out.returncode != 0:
+        return []
+    pairs: list[tuple[str, str]] = []
+    for line in out.stdout.splitlines():
+        if "\x00" not in line:
+            continue
+        sha, subj = line.split("\x00", 1)
+        pairs.append((sha.strip(), subj.strip()))
+    return pairs
+
+
+def legacy_snapshot_commits(ws: Path) -> list[str]:
+    """Return SHAs of unpushed commits on the checked-out branch matching :data:`LEGACY_SNAPSHOT_SUBJECT`."""
+    up = run_git(ws, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
+    if up.returncode == 0 and up.stdout.strip():
+        pairs = _rev_list_subjects(ws, f"{up.stdout.strip()}..HEAD")
+    else:
+        pairs = _rev_list_subjects(ws, "HEAD", "--not", "--remotes")
+    return [sha for sha, subj in pairs if subj == LEGACY_SNAPSHOT_SUBJECT]
+
+
+def migrate_legacy_snapshot_commits(ws: Path, *, dry_run: bool = False) -> dict[str, Any]:
+    """Fail-closed migration moving legacy ``chore(fleet): pre-update snapshot`` commits off the branch.
+
+    Moves each residual legacy snapshot commit under :data:`SNAPSHOT_REF_PREFIX` and rebases any later
+    local commits onto ``@{u}``. Refuses (leaving the branch, index, and working tree untouched) on
+    detached HEAD, dirty working tree/index, missing upstream tracking branch, merge commits in range,
+    or cherry-pick/rebase conflict.
+    """
+    head_sym = run_git(ws, "symbolic-ref", "-q", "HEAD")
+    if head_sym.returncode != 0:
+        return {"status": "refused", "reason": "detached HEAD; checkout a branch before migrating"}
+    dirty = run_git(ws, "status", "--porcelain")
+    if dirty.returncode != 0 or dirty.stdout.strip():
+        return {"status": "refused", "reason": "dirty working tree or index; commit or stash changes first"}
+    up_res = run_git(ws, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}")
+    upstream = up_res.stdout.strip() if up_res.returncode == 0 else ""
+    if not upstream:
+        return {"status": "refused", "reason": "no upstream tracking branch (@{u}) configured"}
+
+    pairs = _rev_list_subjects(ws, f"{upstream}..HEAD")
+    legacy = [sha for sha, subj in pairs if subj == LEGACY_SNAPSHOT_SUBJECT]
+    if not legacy:
+        return {"status": "clean", "migrated": 0, "refs": [], "rebased": 0}
+    merges = run_git(ws, "rev-list", "--merges", f"{upstream}..HEAD")
+    if merges.returncode != 0 or merges.stdout.strip():
+        return {"status": "refused", "reason": "merge commit(s) present between upstream and HEAD"}
+
+    non_legacy = [sha for sha, subj in pairs if subj != LEGACY_SNAPSHOT_SUBJECT]
+    if dry_run:
+        return {
+            "status": "would-migrate",
+            "migrated": len(legacy),
+            "legacy_commits": legacy,
+            "rebased": len(non_legacy),
+            "upstream": upstream,
+        }
+
+    ts = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    ws_hash = hashlib.sha256(str(ws.resolve()).encode()).hexdigest()[:8]
+    refs: list[str] = []
+    for sha in legacy:
+        ref = f"{SNAPSHOT_REF_PREFIX}legacy-{ts}-{ws_hash}-{sha[:8]}"
+        if run_git(ws, "update-ref", ref, sha, "").returncode != 0:
+            return {"status": "refused", "reason": f"could not write snapshot ref {ref}"}
+        refs.append(ref)
+
+    orig_head = run_git(ws, "rev-parse", "HEAD").stdout.strip()
+    if not orig_head or run_git(ws, "reset", "--hard", upstream).returncode != 0:
+        return {"status": "refused", "reason": f"could not reset branch to upstream {upstream}", "refs": refs}
+
+    for csha in non_legacy:
+        cp = run_git(ws, "cherry-pick", csha)
+        if cp.returncode != 0:
+            run_git(ws, "cherry-pick", "--abort")
+            run_git(ws, "reset", "--hard", orig_head)
+            return {
+                "status": "refused",
+                "reason": f"rebase conflict on commit {csha[:10]}; restored branch to {orig_head[:10]}",
+                "refs": refs,
+                "orig_head": orig_head,
+            }
+
+    new_head = run_git(ws, "rev-parse", "HEAD").stdout.strip()
+    return {
+        "status": "migrated",
+        "migrated": len(legacy),
+        "refs": refs,
+        "rebased": len(non_legacy),
+        "new_head": new_head,
+    }
+
+
+def run_fleet_migrate_snapshots(parent: Path, *, dry_run: bool = False, as_json: bool = False) -> int:
+    """Run :func:`migrate_legacy_snapshot_commits` across every git workspace under *parent*."""
+    from agentteams import fleet as _fleet
+
+    workspaces = [w for w in _fleet.discover_workspaces(parent, "both") if _fleet._is_git_repo(w)]
+    outcomes: list[dict[str, Any]] = []
+    refused = False
+    for ws in workspaces:
+        res = migrate_legacy_snapshot_commits(ws, dry_run=dry_run)
+        outcomes.append({"workspace": str(ws), **res})
+        if res["status"] == "refused":
+            refused = True
+    if as_json:
+        print(json.dumps({"parent": str(parent), "dry_run": dry_run, "workspaces": outcomes}, indent=2))
+        return 1 if refused else 0
+    mode = "DRY-RUN" if dry_run else "APPLY"
+    print(f"Fleet legacy snapshot migration ({mode}) under {parent}:")
+    for row in outcomes:
+        st = row["status"]
+        detail = row.get("reason") or f"migrated={row.get('migrated', 0)} rebased={row.get('rebased', 0)}"
+        print(f"  - {row['workspace']}: {st} ({detail})")
+    return 1 if refused else 0

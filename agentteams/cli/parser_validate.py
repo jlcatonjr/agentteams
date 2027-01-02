@@ -140,7 +140,7 @@ def _validate_option_combinations(parser: argparse.ArgumentParser, args: argpars
     ):
         parser.error("--keep-within-days only applies with --prune-backups")
 
-    if getattr(args, "fleet", None) is not None:
+    if getattr(args, "fleet", None) is not None and not getattr(args, "fleet_migrate_snapshots", False):
         # Fleet mode is non-destructive by construction: merge-only, and every
         # destructive or single-target mode is rejected.
         if not args.update:
@@ -193,6 +193,9 @@ def _validate_option_combinations(parser: argparse.ArgumentParser, args: argpars
     if getattr(args, "include_prev_digest", False) and not getattr(args, "migrate_decision_log", False):
         parser.error("--include-prev-digest requires --migrate-decision-log")
 
+    if getattr(args, "fleet_migrate_snapshots", False) and getattr(args, "fleet", None) is None:
+        parser.error("--fleet-migrate-snapshots requires --fleet DIR")
+
     if getattr(args, "migrate_decision_log", False):
         # A standalone header upgrade of one file (cli/decision_log_migrate.py): the render modes, the
         # adopt modes and the standalone ops listed below are refused with it, as is skipping its backup.
@@ -208,6 +211,17 @@ def _validate_option_combinations(parser: argparse.ArgumentParser, args: argpars
                            ("package_team", "--package-team")):
             if getattr(args, attr, None) not in (None, False):
                 parser.error(f"--migrate-decision-log and {flag} are mutually exclusive")
+
+    if getattr(args, "migrate_remediation_log", False):
+        for attr, flag in (("update", "--update"), ("overwrite", "--overwrite"), ("merge", "--merge"),
+                           ("migrate", "--migrate"), ("prune", "--prune"), ("check", "--check"),
+                           ("adopt_orphans", "--adopt-orphans"), ("adopt_only", "--adopt-only"),
+                           ("migrate_decision_log", "--migrate-decision-log"),
+                           ("fleet", "--fleet"), ("sign_decision", "--sign-decision"),
+                           ("convert_from", "--convert-from"), ("interop_from", "--interop-from"),
+                           ("bridge_from", "--bridge-from"), ("package_team", "--package-team")):
+            if getattr(args, attr, None) not in (None, False):
+                parser.error(f"--migrate-remediation-log and {flag} are mutually exclusive")
 
     if getattr(args, "adopt_orphans", False):
         # Adoption extends the orchestrator's `agents:` roster. A full re-render (--overwrite /

@@ -113,13 +113,10 @@ def build_host_readiness_summary(
     daemon_ok = bool(plist_info.get("present") and plist_info.get("ok") and hb.get("status") == "alive")
 
     tp_bound = False
-    tp_path = eff_bus.parent / "team-projects.json"
-    if slug and tp_path.is_file() and not tp_path.is_symlink():
-        try:
-            tp_data = json.loads(tp_path.read_text(encoding="utf-8"))
-            tp_bound = isinstance(tp_data, dict) and isinstance(tp_data.get(slug), dict) and bool(tp_data[slug].get("project_id"))
-        except (OSError, ValueError):
-            tp_bound = False
+    if slug:
+        from agentteams import _coord_team_projects
+
+        tp_bound = bool(_coord_team_projects.read_team_project(eff_bus, team=slug))
 
     rostered_managers: list[str] = []
     from agentteams.cli._directive_paths import parse_roster_file, resolve_directive_team_root

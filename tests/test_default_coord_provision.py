@@ -202,3 +202,17 @@ def test_host_readiness_summary_rule11c_never_executes_keygen(tmp_path: Path) ->
     formatted = coord_provision.format_host_readiness_summary(summary)
     assert "Rule 11(c)" in formatted
     assert "coord keygen --team demo-team" in formatted
+
+
+def test_host_readiness_summary_resolves_legacy_bus_team_projects(tmp_path: Path) -> None:
+    home = tmp_path / "home"
+    bus = home / ".agentteams" / "bus"
+    bus.mkdir(parents=True)
+    (bus / "team-projects.json").write_text(
+        json.dumps({"projects": {"demo-team": {"project_id": "proj-legacy-g2"}}}),
+        encoding="utf-8",
+    )
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    summary = coord_provision.build_host_readiness_summary("demo-team", repo, home_dir=home, bus_dir=bus)
+    assert summary["team_project_bound"] is True

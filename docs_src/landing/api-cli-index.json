@@ -7,8 +7,8 @@
   "site_url": "https://jlcatonjr.github.io/agentteams/",
   "stats": {
     "api_modules": 211,
-    "cli_flags": 266,
-    "total_symbols": 1028
+    "cli_flags": 268,
+    "total_symbols": 1032
   },
   "modules": [
     {
@@ -265,6 +265,14 @@
           "signature": "agentteams --include-prev-digest",
           "kind": "cli-flag",
           "summary": "With --migrate-decision-log: also append the prev_digest column (padded empty on existing rows so signed payloads stay unchanged) for ledgers that require the full 24-column hash-chained schema (such as researchteam survey ledgers). Refused without --migrate-d",
+          "doc_href": "./cli-reference/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
+        },
+        {
+          "name": "--migrate-remediation-log",
+          "signature": "agentteams --migrate-remediation-log",
+          "kind": "cli-flag",
+          "summary": "--migrate-remediation-log upgrades legacy pre-2026-07-30 6-column references/agentteams-remediation-log.csv files (date,source_repo,category,summary,proposed_touch_points,status) under --project (else the current working directory — both repo-root references/ ",
           "doc_href": "./cli-reference/",
           "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
         },
@@ -1457,6 +1465,14 @@
           "signature": "agentteams --fleet-allow-no-verify",
           "kind": "cli-flag",
           "summary": "No effect; kept so existing invocations keep working. Fleet snapshots are written to refs/agentteams/fleet-snapshots/ without git commit, so no commit hook runs and nothing lands on the checked-out branch.",
+          "doc_href": "./cli-reference/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
+        },
+        {
+          "name": "--fleet-migrate-snapshots",
+          "signature": "agentteams --fleet-migrate-snapshots",
+          "kind": "cli-flag",
+          "summary": "With --fleet DIR: one-time, fail-closed migration moving residual legacy chore(fleet): pre-update snapshot commits off checked-out working branches under refs/agentteams/fleet-snapshots/ (_fleet_snapshot.migrate_legacy_snapshot_commits), rebasing any later loc",
           "doc_href": "./cli-reference/",
           "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
         },
@@ -6340,6 +6356,22 @@
           "signature": "migrate_inline_logs(adjacent_repos_md, refs_dir)",
           "kind": "function",
           "summary": "Migrate inline markdown log tables from adjacent-repos.md into external CSV files.",
+          "doc_href": "./api-reference/liaison-logs/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/liaison_logs.py"
+        },
+        {
+          "name": "migrate_remediation_log",
+          "signature": "migrate_remediation_log(project_root, *, dry_run=False)",
+          "kind": "function",
+          "summary": "Upgrade legacy 6-column agentteams-remediation-log.csv files (date,source_repo,category,summary,proposed_touch_points,status) under project_root (repo-root references/ and per-surface references/) to the canonical 8-column AGENTTEAMS_REMEDIATION_HEADERS schema",
+          "doc_href": "./api-reference/liaison-logs/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/liaison_logs.py"
+        },
+        {
+          "name": "run_migrate_remediation_log",
+          "signature": "run_migrate_remediation_log(args)",
+          "kind": "function",
+          "summary": "CLI runner backing agentteams --migrate-remediation-log [--project DIR] [--dry-run] [--json]. Returns exit code 0 on success or 1 on validation/I/O errors.",
           "doc_href": "./api-reference/liaison-logs/",
           "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/agentteams/liaison_logs.py"
         }

@@ -13,7 +13,7 @@ agentteams [--description PATH] [--project PATH] [--framework NAME]
            [--bridge-from DIR] [--bridge-source-framework NAME]
            [--bridge-check] [--bridge-refresh] [--bridge-merge] [--bridge-no-skills]
            [--dry-run] [--json] [--overwrite] [--merge] [--yes]
-           [--no-scan] [--cost-routing] [--update] [--prune] [--adopt-orphans] [--adopt-only SLUG[,SLUG...]] [--migrate-decision-log] [--check]
+           [--no-scan] [--cost-routing] [--update] [--prune] [--adopt-orphans] [--adopt-only SLUG[,SLUG...]] [--migrate-decision-log] [--migrate-remediation-log] [--check]
            [--refresh-index] [--hydrate-local-db] [--agent-check] [--window-hours H] [--force]
            [--query-index TEXT] [--query-k N] [--query-strategy {lexical,vector}]
            [--refresh-code-index] [--query-code TEXT] [--code-query-k N]
@@ -40,7 +40,7 @@ agentteams [--description PATH] [--project PATH] [--framework NAME]
            [--security-offline] [--security-max-items N] [--security-no-nvd]
            [--migrate] [--revert-migration]
            [--fleet DIR] [--fleet-frameworks {github,claude,goose,both,all}] [--fleet-report DIR]
-           [--fleet-exclude GLOB] [--fleet-skip-parent] [--fleet-ignore-locks GLOB] [--fleet-allow-no-verify]
+           [--fleet-exclude GLOB] [--fleet-skip-parent] [--fleet-ignore-locks GLOB] [--fleet-allow-no-verify] [--fleet-migrate-snapshots]
            [--goose-source NAME] [--goose-model ID] [--goose-show] [--goose-config PATH]
            [--version]
 ```
@@ -488,6 +488,16 @@ Example: `agentteams --self --framework copilot-vscode --migrate-decision-log --
 ### `--include-prev-digest`
 
 With `--migrate-decision-log`: also append the `prev_digest` column (padded empty on existing rows so signed payloads stay unchanged) for ledgers that require the full 24-column hash-chained schema (such as `researchteam` survey ledgers). Refused without `--migrate-decision-log`.
+
+### `--migrate-remediation-log`
+
+`--migrate-remediation-log` upgrades legacy pre-`2026-07-30` 6-column `references/agentteams-remediation-log.csv` files (`date,source_repo,category,summary,proposed_touch_points,status`) under `--project` (else the current working directory — both repo-root `references/` and per-surface `<surface>/references/` where present) to the canonical 8-column `AGENTTEAMS_REMEDIATION_HEADERS` schema (`resolved_date` and `resolved_evidence` appended empty), then exits.
+
+- **Quoted-field & multiline safe.** Parses and rewrites via Python's `csv` module and `atomic_rewrite_csv_rows` (atomic temp-file + rename), preserving quoted commas and multiline fields.
+- **Idempotent & dry-run.** Already-8-column logs are validated and left untouched (exit `0`). Pass `--dry-run` to preview upgrades without modifying disk, or `--json` for structured output.
+- **Fail-closed.** Refuses symlinks, empty files, unrecognized headers, and rows whose column count does not match the file's header (exit non-zero, zero mutations across all files).
+
+Example: `agentteams --migrate-remediation-log --project path/to/repo --dry-run`, then without `--dry-run`.
 
 ### `--materialize-native`
 
@@ -2127,6 +2137,17 @@ review (§6.1 capability carve-out).
 No effect; kept so existing invocations keep working. Fleet snapshots are written to
 `refs/agentteams/fleet-snapshots/` without `git commit`, so no commit hook runs and nothing lands on
 the checked-out branch.
+
+### `--fleet-migrate-snapshots`
+
+With `--fleet DIR`: one-time, fail-closed migration moving residual legacy
+`chore(fleet): pre-update snapshot` commits off checked-out working branches under
+`refs/agentteams/fleet-snapshots/` (`_fleet_snapshot.migrate_legacy_snapshot_commits`), rebasing any
+later local commits onto `@{u}`. Refuses (leaving the branch, index, and working tree untouched) on
+rebase conflict, dirty working tree/index, detached HEAD, merge commits in range, or missing upstream.
+Default is a dry-run preview; pass `--yes` to apply, or `--json` for structured output. Note that
+ordinary `--fleet` runs also surface a `REVIEW` row whenever a branch still carries legacy snapshot
+commits.
 
 ### `--recipe-check`
 

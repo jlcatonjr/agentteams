@@ -255,6 +255,16 @@ def _build_parser() -> argparse.ArgumentParser:
              "payloads stay unchanged) for ledgers that require the full 24-column hash-chained schema.",
     )
     parser.add_argument(
+        "--migrate-remediation-log",
+        action="store_true",
+        dest="migrate_remediation_log",
+        help="Upgrade legacy 6-column references/agentteams-remediation-log.csv files (repo-root and "
+             "surface directories under --project, else CWD) to the canonical 8-column schema "
+             "(appending empty resolved_date and resolved_evidence columns), then exit. Atomic, "
+             "idempotent, supports --dry-run and --json, and fails closed on malformed rows or "
+             "unrecognized headers without mutating disk.",
+    )
+    parser.add_argument(
         "--check",
         action="store_true",
         help="Check for template drift and structural changes without writing any files "
