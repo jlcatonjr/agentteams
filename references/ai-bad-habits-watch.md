@@ -30,6 +30,7 @@ deliberately not catalogued here.
 | BH-04 | Duplicated code blocks instead of reuse | CH-08 | Reuse existing utilities; extract a shared helper at 3 occurrences (DRY) |
 | BH-05 | Tests omitted unless explicitly requested | CH-21 | Tests mandatory (happy path + edge/error cases); enforce a coverage gate |
 | BH-10 | Wholesale file rewrites / reformatting untouched regions when a scoped edit suffices | CH-28 | Make the smallest change that satisfies the task; never reformat or restructure unrelated lines in the same edit (CH-28). Required guards/cleanups (CH-10/CH-22/CH-23/CH-24) and sanctioned refactors still apply. |
+| BH-12 | Embedding mutable domain prose, empirical/regression tables, or document AST content as literals inside generator or converter code (Code-as-Content), or writing dual/sibling data stores without a deterministic projection or fail-closed parity check (Unverified Dual-Store Sync) | CH-05, CH-29, CH-32 | Keep authored prose and structured datasets in external declarative files; make generators pure stateless functions f(declarative_source, structured_inputs) (CH-32); enforce fail-closed sibling-store parity or Topology C round-trip verification gates. |
 
 ### AI-specific correctness
 

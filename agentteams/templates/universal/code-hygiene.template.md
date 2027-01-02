@@ -60,6 +60,7 @@ When interpreting rules or proposing extensions, consult this reference to under
 | Shared utility modified | CH-08, CH-13 | — |
 | New `try`/`except`/`finally` block added | CH-23, CH-24 | Report only; correction by `@primary-producer` |
 | Single-key `if`/`elif` fan-out (≥4 homogeneous branches, no ordering/side-effects) | CH-31 (complements CH-24) | Report only; exclusion-first — KEEP guards/parsers/`isinstance`/precedence chains |
+| Multi-file/multi-format sync, generator scripts, or dual declarative data stores | CH-32, CH-29, CH-05 | Flag Code-as-Content or unverified dual-store sync; enforce Topology A/B/C |
 | Refactoring task requested | CH-07, CH-08 | Delegate to `@agent-refactor` (CH-28 advisory; sanctioned CH-07/CH-08 refactors are exempt) |
 | Recurring work implemented as a re-run script | CH-27 | Report; recommend promotion to a long-lived utility |
 | Diff disproportionate to a small, scoped task | CH-28 | Report only (advisory) |
@@ -118,6 +119,7 @@ Framework extension rules:
 | CH-29 | Script-First Output Discipline: Build and Reuse Reference Files | Modularity / Reuse | Medium (advisory) |
 | CH-30 | No Exemption Without Provenance | Security / Anti-Sprawl | High |
 | CH-31 | When to Convert an `if`/`elif` Chain to a Dispatch Table | Readability / Anti-Sprawl | Advisory |
+| CH-32 | Declarative Source of Truth & Stateless Projection | Architecture / Source of Truth | High |
 
 **CH-25 — AI bad-habits screening.** When auditing code authored or substantially
 edited by an AI agent, screen it against the AI bad-habits catalog before
