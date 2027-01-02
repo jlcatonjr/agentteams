@@ -21,6 +21,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`--doctor` WASM runtime section (`agentteams/_doctor_wasm.py`, `agentteams/doctor.py`):** WARNs (never FAILs) when the newest wasmtime installed by `--wasm-install` is older than the pinned version, and names the `--wasm-install` command to rerun.
 
+### Fixed (Coordination Bus: Over-Long Message Names and Silent Quarantine — #809 follow-up L2/L3)
+
+- **Over-long message names (`agentteams/_coord_bus.py`, `agentteams/_coord_quarantine.py`):** A Maildir message whose file name leaves no room for the temporary name used to rewrite it (more than 241 characters on most file systems) is now moved to `quarantine/` by a claim or the TTL sweep. Before, it went back to `new/` and failed again on every pass, blocking the queue. Enqueue also refuses an over-long id before writing anything. Disk errors such as no space or an I/O error still return the message to `new/`.
+- **Quarantine notices:** When a claim or the TTL sweep quarantines an unusable message whose sender can be read, that sender now gets one `dlq-bounce`. An unreadable message is only logged, and a `dlq-bounce`, an ack reply or a self-sent message is never answered, so bounces cannot loop.
+
 ## [1.8.0] - 2026-12-31
 
 ### Added (Operator-Signed Governance-Dir Redirect — #493)
