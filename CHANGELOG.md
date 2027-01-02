@@ -14,8 +14,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   36.0.25 was released 2026-12-17T20:32Z; the S-10 cooldown cleared 2026-12-31. Pins come from a verified download
   (`--wasm-pin-update`, operator run 2027-01-01); every archive digest matches the GitHub release API. These two
   advisories are published in wasmtime's repository advisories and were not in GitHub's global advisory database on
-  2027-01-01, so a scanner that reads only that database misses them. Installs of 36.0.20 (agentteams 1.7.4–1.7.13)
+  2027-01-01, so a scanner that reads only that database misses them. Installs of 36.0.20 (agentteams 1.2.0-rc.1–1.7.15)
   are also affected by GHSA-wpp4-fx5c-2pjv (critical): rerun `agentteams --wasm-install wasmtime`.
+
+### Documentation (Sandboxing Guide wasmtime Pin)
+
+- **Sandboxing guide Part IX (`docs_src/agentteams-sandboxing-guide/`):** the reference, developer, researcher and skeleton pages named wasmtime 36.0.20 as the shipped pin. They now name 36.0.25, keep the history of the 36.0.20 cooldown waiver, and say to rerun `--wasm-install` after a pin moves.
 
 ### Added (`--doctor` Stale WASM Runtime Warning)
 

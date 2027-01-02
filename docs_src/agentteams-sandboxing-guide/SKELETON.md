@@ -873,9 +873,9 @@ flowchart TD
 2. Every archive is checked against a pinned size and sha256 before extraction; extraction refuses unsafe
    members; installed files are re-hashed on every use; a mismatch fails closed and a bad install is
    quarantined, never deleted. A `TODO-PIN` entry refuses before any network access.
-3. Shipped pins (verified downloads, operator run 2026-11-01): wasmtime **36.0.20** (adopted inside the
-   14-day S-10 cooldown under a recorded `@security` remediation waiver for eleven GHSA fixes),
-   CPython WASI **3.15.0**, QuickJS-ng **0.17.0**.
+3. Shipped pins (verified downloads): wasmtime **36.0.25** (re-pinned 2027-01-01 after the 14-day S-10
+   cooldown; the first pin, 36.0.20, was adopted inside it under a recorded `@security` remediation waiver
+   for eleven GHSA fixes), CPython WASI **3.15.0**, QuickJS-ng **0.17.0**.
 4. `--wasm-pin-update COMPONENT VERSION` (operator, on a host that can download) re-pins from release
    metadata and a verified download, writes the pins file only after every platform verifies, prints the
    diff and commits nothing; the diff needs `@security` review, then `--write-integrity-manifest`.
