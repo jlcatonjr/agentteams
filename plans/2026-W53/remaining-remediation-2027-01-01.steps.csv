@@ -1,0 +1,11 @@
+step,agent,action,inputs,outputs,status,notes,depends_on
+1,primary-producer,Lane A: wasmtime 36.0.25 pin + doctor warning,wasm_runtime_pins.json; _wasm_pin_update.py; doctor.py,PR into dev,done,PR #908 merged (4f58af5b),
+2,primary-producer,Lane B: L2 long bus names + L3 quarantine bounce,_coord_bus.py; coord.py; tests,PR into dev,done,PR #907 merged (bcd927a0),
+3,primary-producer,Lane C: N7 directive authority checks team and sender in all callers,_coord_dispatch.py; coord.py; mcp_servers/coord.py; _coord_router.py,PR into dev,done,PR #909 merged (ee77624b),
+4,security,Lane D: re-audit --runner against --fallback-runner standard,coord_daemon.py; _coord_runtime.py; _coord_worker_sandbox.py,findings,done,CONDITIONAL PASS; 9 gaps; H1-H3 verified; -> step 9 (Lane F),
+5,security,Review each lane PR at its exact head,PRs from 1-3,PASS rows,done,907/908/909/910 PASS at the approved heads; merge-only heads 4f671f5f/faa0f10e/afb14900 re-checked by @security,1;2;3
+6,orchestrator,Operator approval in picker and merge each PR,PASS + green CI,merged,done,Merged into dev with operator picker approval at exact heads: #908 61d33595 -> 4f58af5b; #907 4f671f5f -> bcd927a0; #909 faa0f10e -> ee77624b; #910 afb14900 -> 35710421. #907/#909/#910 re-headed after a CHANGELOG conflict (merge-only; @security PASS at new heads). Dev tree equals the gated tree af6d16b4.,5
+7,orchestrator,Operator items: #798 row; consumer wasmtime 36.0.20; shared main ff,picker,decisions,done,main ff to 89fcbb52; #798 retro review CONDITIONAL PASS logged to pending rows; consumer notice = step 10,
+8,work-summarizer,Close-out: conflict-auditor and daily summary,plans; git log,workSummaries/daily,pending,,6
+9,primary-producer,Lane F: harden --runner (H1-H3 M4-M7 L8-L9) from Lane C branch,Lane D findings,PR into dev,done,PR #910 merged (35710421),3;4
+10,repo-liaison,Bus notice to agentteams-at-work and shopperElf: rerun --wasm-install,Lane A merged,bus messages,in-progress,Handoff script tmp/by-week/2026-W53/handoff/21-bus-notice-wasm-reinstall.sh (bus and keys hidden from the sandbox),1;6

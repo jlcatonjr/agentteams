@@ -117,9 +117,9 @@ and caps itself.
 
 The runtime and interpreters are downloaded only by an explicit operator command, verified against a
 pinned size and sha256 before extraction, and re-hashed on every use; any mismatch fails closed. The
-shipped wasmtime 36.0.20 was adopted inside agentteams' 14-day release cooldown under a recorded
+first shipped wasmtime, 36.0.20, was adopted inside agentteams' 14-day release cooldown under a recorded
 `@security` remediation waiver, because it carries fixes for, among others, a fuel bypass and a
-symlink-rename filesystem escape. Pin updates write nothing until every platform verifies and are
+symlink-rename filesystem escape. The pin has since moved to 36.0.25 for later advisories. Pin updates write nothing until every platform verifies and are
 reviewed before commit.
 
 ## Verdicts for this layer (SB30)

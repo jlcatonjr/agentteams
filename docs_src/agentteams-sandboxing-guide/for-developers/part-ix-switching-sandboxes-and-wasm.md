@@ -159,8 +159,9 @@ agentteams --wasm-install all --project .     # wasmtime, CPython WASI, QuickJS-
 agentteams --wasm-status --project .          # offline re-verify
 ```
 
-Pinned: wasmtime 36.0.20 (adopted inside the 14-day cooldown under a recorded `@security` waiver for its
-security fixes), CPython WASI 3.15.0, QuickJS-ng 0.17.0. Any size or sha256 mismatch fails closed; a bad
+Pinned: wasmtime 36.0.25 (re-pinned 2027-01-01 after the 14-day cooldown; the first pin, 36.0.20, was
+adopted inside it under a recorded `@security` waiver for its security fixes), CPython WASI 3.15.0,
+QuickJS-ng 0.17.0. After a pin moves, rerun `agentteams --wasm-install wasmtime`; `--doctor` warns until you do. Any size or sha256 mismatch fails closed; a bad
 install is quarantined, not deleted. To move a pin (on a host that can download, then `@security`
 reviews the printed diff before you commit it and run `--write-integrity-manifest`):
 

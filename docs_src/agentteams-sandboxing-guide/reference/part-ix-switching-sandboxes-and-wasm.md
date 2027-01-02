@@ -270,11 +270,13 @@ Operator guide: [WASM agent runtime](../../wasm-agent-runtime.md).
   members are refused; the extracted files are verified before an atomic move. Installed files are
   re-hashed on every use. A failing install is moved to `.quarantine/`, never deleted. A component whose
   pin reads `TODO-PIN` is refused before any network access. `--wasm-status` re-verifies offline.
-- **Shipped pins** (filled from verified downloads on the operator's host, 2026-11-01): wasmtime
-  **36.0.20**, CPython WASI **3.15.0**, QuickJS-ng **0.17.0**. wasmtime 36.0.20 was adopted inside the
-  14-day S-10 cooldown under a recorded `@security` remediation waiver; it carries the 36.0.17–36.0.20
-  fixes (eleven GHSA ids, among them a fuel bypass, a symlink-rename filesystem escape and an aarch64
-  Cranelift miscompile).
+- **Shipped pins** (filled from verified downloads on the operator's host): wasmtime **36.0.25**
+  (re-pinned 2027-01-01, after the 14-day S-10 cooldown), CPython WASI **3.15.0**, QuickJS-ng **0.17.0**.
+  The first shipped wasmtime, 36.0.20, was adopted inside the cooldown under a recorded `@security`
+  remediation waiver for the 36.0.17–36.0.20 fixes (eleven GHSA ids, among them a fuel bypass, a
+  symlink-rename filesystem escape and an aarch64 Cranelift miscompile). 36.0.24 and then 36.0.25 replaced
+  it for later advisories; after a pin moves, rerun `agentteams --wasm-install wasmtime`, and `--doctor`
+  warns while the installed runtime is older than the pin.
 - **Updating a pin.** On a host that can reach `api.github.com` and the release asset host:
 
   ```
