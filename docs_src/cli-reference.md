@@ -553,6 +553,7 @@ else the working directory, and the brief found there. The report covers:
 - **Shared AGENTS.md (WARN):** a root `AGENTS.md` whose `constitutional_core` is older than the other entry files';
   and orphaned co-owner fences (a `grok_runtime`, `antigravity_runtime` or `codex_write_policy` block whose
   framework is no longer rendered here), with the `--prune-orphan-fences` command that removes them.
+- **WASM runtime (WARN):** the wasmtime installed by `--wasm-install` is older than the pinned version; rerun it.
 - **Instruction budgets (FAIL/WARN):** `AGENTS.md` over Codex's 32,768 bytes (FAIL) or Antigravity's 24,000 (WARN), an
   oversized `.agents/rules/*.md` (WARN), and each governance section of `AGENTS.md` that ends past byte 24,000, with the
   `--reorder-agents-md` command that fixes it (WARN).

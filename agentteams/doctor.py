@@ -40,6 +40,9 @@ the project's providers see the same rules, the same memory, and the same agents
   denying in-session agent-file edits where no orchestrator-only runner applies —
   :func:`agentteams.control_plane_field.doctor_lines`.
 
+* **WASM runtime** (WARN): the newest wasmtime installed by ``--wasm-install`` is older than the pinned version —
+  :mod:`agentteams._doctor_wasm`.
+
 Exit code 1 when any FAIL is reported.
 
 Stdlib only.
@@ -719,6 +722,13 @@ def _coord_and_toolchain(root: Path) -> tuple[list[str], int]:
     return coord_and_toolchain_lines(root)
 
 
+def _wasm_runtime(root: Path) -> tuple[list[str], int]:
+    """WARN when the installed wasmtime is older than the pinned version."""
+    from agentteams._doctor_wasm import wasm_runtime_lines
+
+    return wasm_runtime_lines(root)
+
+
 def _shell_rc_advisories() -> tuple[list[str], int]:
     from agentteams.env_hygiene import audit_shell_rc_files
 
@@ -758,6 +768,7 @@ def run_doctor(project: str | None, *, check_shell_rc: bool = False) -> int:
                 ("Agentteams source", lambda: _agentteams_source(root)),
                 ("Surface version drift", lambda: _surface_version_drift(root)),
                 ("Coord & toolchain health", lambda: _coord_and_toolchain(root)),
+                ("WASM runtime", lambda: _wasm_runtime(root)),
                 ("Constitutional gate", lambda: _constitutional_gate(root)),
                 ("Agent runtime (model / effort)", lambda: _agent_runtime(root, brief)),
                 ("Control-plane protection", lambda: (_control_plane_field(root, brief), 0)),
