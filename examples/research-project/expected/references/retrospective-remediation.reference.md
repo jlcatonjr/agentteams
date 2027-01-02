@@ -95,6 +95,8 @@ append is not a cross-repo write.
 | `summary` | One-sentence statement of the gap |
 | `proposed_touch_points` | Candidate file(s)/module(s) in the agentteams tool a fix would touch |
 | `status` | Lifecycle state — see below |
+| `resolved_date` | ISO date the item reached `shipped` or `wontfix` (blank while `open`) |
+| `resolved_evidence` | PR, commit, or verification reference supporting resolution (blank while `open`) |
 
 The generated agent only ever **appends** rows with `status=open`. It never edits an existing row.
 
