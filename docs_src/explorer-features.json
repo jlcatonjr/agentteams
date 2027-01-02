@@ -248,6 +248,7 @@
         "agentteams.control_plane_field",
         "agentteams.control_plane_io",
         "agentteams.env_hygiene",
+        "agentteams.hygiene",
         "agentteams.hygiene_rules",
         "agentteams.launcher_lineage",
         "agentteams.mcp_catalog",
@@ -311,7 +312,7 @@
         "agentteams.stale_remediate",
         "agentteams.stale_surface_paths"
       ],
-      "cli_groups": ["--doctor", "--check-rank", "--check-wiring", "--check-budget"],
+      "cli_groups": ["--doctor", "--check-hygiene", "--check-rank", "--check-wiring", "--check-budget"],
       "promoted_release": "v1.2.0"
     },
     {

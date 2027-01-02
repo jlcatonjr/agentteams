@@ -794,6 +794,12 @@ def _main_dispatch(
         from agentteams.cli.sync_switch import run_sync_cli
         return run_sync_cli(args)
 
+    if getattr(args, "check_hygiene", False):
+        from agentteams.hygiene import run_check_hygiene
+        return run_check_hygiene(
+            getattr(args, "project", None),
+            as_json=bool(getattr(args, "json", False)),
+        )
     if getattr(args, "doctor", False):
         from agentteams.doctor import run_doctor
         return run_doctor(

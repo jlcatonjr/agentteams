@@ -729,6 +729,13 @@ def _wasm_runtime(root: Path) -> tuple[list[str], int]:
     return wasm_runtime_lines(root)
 
 
+def _sot_control_plane(root: Path) -> tuple[list[str], int]:
+    """WARN on dual-descriptor divergence, CSV remediation-log drift, or plan-path contradictions."""
+    from agentteams._doctor_sot import sot_control_plane_lines
+
+    return sot_control_plane_lines(root)
+
+
 def _shell_rc_advisories() -> tuple[list[str], int]:
     from agentteams.env_hygiene import audit_shell_rc_files
 
@@ -768,6 +775,7 @@ def run_doctor(project: str | None, *, check_shell_rc: bool = False) -> int:
                 ("Agentteams source", lambda: _agentteams_source(root)),
                 ("Surface version drift", lambda: _surface_version_drift(root)),
                 ("Coord & toolchain health", lambda: _coord_and_toolchain(root)),
+                ("Control-plane SoT drift", lambda: _sot_control_plane(root)),
                 ("WASM runtime", lambda: _wasm_runtime(root)),
                 ("Constitutional gate", lambda: _constitutional_gate(root)),
                 ("Agent runtime (model / effort)", lambda: _agent_runtime(root, brief)),

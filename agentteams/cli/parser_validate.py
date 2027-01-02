@@ -76,6 +76,8 @@ def _validate_option_combinations(parser: argparse.ArgumentParser, args: argpars
         parser.error("--sync-project-rules cannot be combined with --check; use --dry-run instead")
     if getattr(args, "sync_carveouts", False) and getattr(args, "check", False):
         parser.error("--sync-carveouts cannot be combined with --check; use --dry-run instead")
+    if getattr(args, "doctor", False) and getattr(args, "check_hygiene", False):
+        parser.error("--doctor and --check-hygiene are separate surfaces and cannot be combined")
 
     # CP-1: the standalone integrity/retention ops are mutually exclusive. Each
     # is a terminal read-or-prune action with its own exit-code contract;

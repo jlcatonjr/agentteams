@@ -534,6 +534,26 @@ change). See [`prompt_roots`](api-reference/prompt-roots.md).
 
 Emit inert IDE-specific overlay examples under the project root ([`ide_overlays`](ide-overlays-guide.md) / [`ide_android_studio`](api-reference/ide-android-studio.md)). Supports `android-studio`, `positron`, `codex`, `claude`, `goose`, and `grok`, writing inert `*.agentteams.example*` files under `.<ide>/` without modifying live IDE profiles or active repository configs. Uses `--project` (else the working directory) and optional `--team-id` / `--dry-run`.
 
+### `--check-hygiene`
+
+Run the provenance-scoped deliverable AST hygiene linter (`CH-32` / `BH-12` / `CH-30`) over all git-tracked non-test
+`.py` files and asset directories under `--project` (else the working directory). Never triggers or exempts files by
+filename globs (`build*.py`, `render*.py`, etc.); excludes test suites strictly by directory/manifest provenance
+(`tests/`, `test/`, `pyproject.toml` `testpaths`). Strips `body[0]` docstrings and excludes dynamic interpolated
+templates (`f"..."`, `.format()`, `%`), flagging only:
+
+- **`static-prose-ast`:** static multi-paragraph natural-language prose or document AST builder call trees embedded in Python modules;
+- **`static-tabular-literal`:** static multi-row LaTeX `\begin{tabular}` or HTML `<table>` literals lacking runtime interpolation;
+- **`unlinked-sibling-store`:** co-located `<stem>.json` + `<stem>.bib` pairs lacking a declared generator contract or tracked parity verifier.
+
+Exit codes: `0` when clean (zero findings), `1` when findings are detected (or the target root cannot be read).
+Supports `--json` for machine-readable output and can be invoked directly in CI or pre-commit hooks:
+
+```bash
+agentteams --check-hygiene --project .
+python -m agentteams.hygiene --project . --json
+```
+
 ### `--check-shell-rc`
 
 With `--doctor`, runs an opt-in advisory scan of `~/.zshrc` and `~/.bashrc` (`O_NOFOLLOW`) for uncommented plaintext
@@ -576,6 +596,10 @@ else the working directory, and the brief found there. The report covers:
   reads files only. Not checked, and said so: user-level and managed Claude settings (which can disable hooks), the
   hook script's content, and the interpreter (`--check-wiring` checks that and gives the fix). A Claude generate or
   `--update` prints one `NOTE` line when the gate is not wired.
+- **Control-plane SoT drift (WARN):** flags divergence between `brief.json` and
+  `.github/agents/_build-description.json`, `agentteams-remediation-log.csv` headers that drift from the canonical
+  8-column `AGENTTEAMS_REMEDIATION_HEADERS`, and unfenced/unmanaged plan write directives targeting
+  `tmp/by-week/YYYY-Www/` when canonical `plans/YYYY-Www/` is in force (permitting legacy read-fallback wording).
 
 Exits `1` when any FAIL is reported.
 

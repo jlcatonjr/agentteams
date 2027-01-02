@@ -292,6 +292,16 @@ def _build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--check-hygiene",
+        action="store_true",
+        dest="check_hygiene",
+        help=(
+            "Run provenance-scoped deliverable AST hygiene checks (CH-32 / BH-12 / CH-30) over tracked "
+            "non-test .py files and asset directories (static-prose-ast, static-tabular-literal, "
+            "unlinked-sibling-store). Exit 0 when clean, 1 on findings. Uses --project (else CWD) and optional --json."
+        ),
+    )
+    parser.add_argument(
         "--prune-orphan-fences",
         nargs="+",
         metavar="FENCE_ID",

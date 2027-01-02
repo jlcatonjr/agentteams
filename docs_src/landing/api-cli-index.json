@@ -7,8 +7,8 @@
   "site_url": "https://jlcatonjr.github.io/agentteams/",
   "stats": {
     "api_modules": 211,
-    "cli_flags": 266,
-    "total_symbols": 1028
+    "cli_flags": 267,
+    "total_symbols": 1029
   },
   "modules": [
     {
@@ -297,6 +297,14 @@
           "signature": "agentteams --ide",
           "kind": "cli-flag",
           "summary": "Emit inert IDE-specific overlay examples under the project root (ide_overlays / ide_android_studio). Supports android-studio, positron, codex, claude, goose, and grok, writing inert .agentteams.example files under .<ide>/ without modifying live IDE profiles or",
+          "doc_href": "./cli-reference/",
+          "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
+        },
+        {
+          "name": "--check-hygiene",
+          "signature": "agentteams --check-hygiene",
+          "kind": "cli-flag",
+          "summary": "Run the provenance-scoped deliverable AST hygiene linter (CH-32 / BH-12 / CH-30) over all git-tracked non-test .py files and asset directories under --project (else the working directory). Never triggers or exempts files by filename globs (build.py, render.py,",
           "doc_href": "./cli-reference/",
           "source_url": "https://github.com/jlcatonjr/agentteams/blob/main/build_team.py"
         },
